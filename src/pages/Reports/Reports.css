@@ -1,14 +1,14 @@
 .reports-page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .reports-page .page-heading { margin-bottom: 0; }
 .reports-page .ant-card-body { padding: 18px; }
-.report-filter-grid { display: grid; grid-template-columns: max-content minmax(135px, 1fr) minmax(135px, 1fr) minmax(160px, 1.4fr) minmax(100px, .8fr); gap: 12px; align-items: end; }
+.report-filter-grid { display: grid; grid-template-columns: max-content minmax(135px, 1fr) minmax(135px, 1fr) minmax(160px, 1.4fr); gap: 12px; align-items: end; }
 .report-presets > div { display: flex; gap: 6px; }
 .report-presets .ant-btn { min-height: 38px; padding-inline: 12px; }
 .report-filter-bottom { display: flex; align-items: end; gap: 16px; justify-content: space-between; margin-top: 16px; }
 .report-result-filters { display: grid; grid-template-columns: repeat(3, minmax(130px, 1fr)); gap: 12px; flex: 1; max-width: 650px; }
 .report-filter-bottom { flex-wrap: wrap; }
 .report-filter-bottom .ant-select { width: 100%; min-height: 38px; }
-.report-filter-grid .ant-picker, .report-filter-grid .ant-select, .report-filter-grid .ant-input-number { width: 100%; min-height: 38px; }
+.report-filter-grid .ant-picker, .report-filter-grid .ant-select { width: 100%; min-height: 38px; }
 .report-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; align-items: center; margin-left: auto; }
 .report-actions .ant-btn { min-height: 38px; }
 .report-actions > span { color: var(--c-navy-500); font-size: 13px; }
@@ -63,7 +63,7 @@
 .report-measurements .ant-table-row:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; }
 .report-measurements .ant-tag { margin-inline-end: 0; }
 @media (max-width: 1350px) {
-  .report-filter-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .report-filter-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .report-presets { grid-column: 1 / -1; }
   .report-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .report-charts > :last-child { grid-column: 1 / -1; }
@@ -72,4 +72,5 @@
 @media (max-width: 1000px) {
   .report-charts { grid-template-columns: minmax(0, 1fr); }
   .report-filter-grid, .report-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .report-filter-grid > .filter-field:last-child { grid-column: 1 / -1; }
 }

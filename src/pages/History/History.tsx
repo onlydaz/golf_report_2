@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, DatePicker, Empty, InputNumber, Select, Table } from "antd";
+import { Alert, Button, Card, DatePicker, Empty, Select, Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import type { Dayjs } from "dayjs";
@@ -19,7 +19,6 @@ interface Draft {
   to?: Dayjs | null;
   productCode?: string;
   result?: number;
-  stickNo?: number | null;
 }
 
 /** Whole days in local time: `from` at 00:00, `to` exclusive at 00:00 of the next day. */
@@ -29,7 +28,6 @@ function toFilter(d: Draft): StickFilter {
     to: d.to ? d.to.add(1, "day").startOf("day").toISOString() : undefined,
     productCode: d.productCode,
     result: d.result,
-    stickNo: d.stickNo ?? undefined,
   };
 }
 
@@ -150,17 +148,6 @@ export default function History() {
                 { value: 0, label: "Chưa đo" },
               ]}
               onChange={(v) => setDraft((d) => ({ ...d, result: v }))}
-            />
-          </label>
-          <label className="filter-field">
-            <span>Số gậy</span>
-            <InputNumber
-              min={-2147483648}
-              max={2147483647}
-              precision={0}
-              placeholder="Số gậy"
-              value={draft.stickNo ?? null}
-              onChange={(v) => setDraft((d) => ({ ...d, stickNo: v }))}
             />
           </label>
           <div className="history-filter-actions">

@@ -87,8 +87,15 @@ pub async fn plc_reset_read_count(
     auth: State<'_, Auth>,
     db: State<'_, DbPool>,
     plc: State<'_, PlcHandle>,
+    production: State<'_, crate::production::Production>,
+    lifecycle: State<'_, crate::shutdown::Shutdown>,
 ) -> Result<(), String> {
     let _access = auth.require(&db, true).await?;
+    let _operation = lifecycle.operation()?;
+    let _transition = production
+        .transition
+        .try_lock()
+        .map_err(|_| "Đang xử lý SKU hoặc công thức. Vui lòng chờ.")?;
     write_pc_read_count(&plc, 0)
         .await
         .map_err(|e| e.to_string())

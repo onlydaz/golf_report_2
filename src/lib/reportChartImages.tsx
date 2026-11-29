@@ -160,7 +160,6 @@ export function chartFilterLabel(filter: StickFilter) {
   return [
     `${dayjs(filter.from).format("DD/MM/YYYY")} – ${dayjs(filter.to).subtract(1, "day").format("DD/MM/YYYY")}`,
     filter.productCode === undefined ? "Tất cả SKU" : `SKU: ${filter.productCode || "Chưa gán SKU"}`,
-    filter.stickNo === undefined ? "" : `Gậy #${filter.stickNo}`,
     ...(["result", "buttResult", "tipResult"] as const).map((key, i) => filter[key] === undefined ? ""
       : `${["Overall", "BUTT", "TIP"][i]}: ${filter[key] === 1 ? "OK" : filter[key] === 2 ? "NG" : "Chưa đo"}`),
   ].filter(Boolean).join(" · ");

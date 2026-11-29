@@ -18,7 +18,6 @@ pub struct StickFilter {
     pub to: Option<DateTime<Utc>>,
     pub product_code: Option<String>,
     pub production_session: Option<String>,
-    pub stick_no: Option<i32>,
     /// Overall result: 0 not measured, 1 OK, 2 NG.
     pub result: Option<i16>,
     pub butt_result: Option<i16>,
@@ -38,9 +37,6 @@ pub(super) fn push_filter(qb: &mut QueryBuilder<Postgres>, f: &StickFilter) {
     }
     if let Some(v) = &f.production_session {
         qb.push(" AND s.production_session = ").push_bind(v.clone());
-    }
-    if let Some(v) = f.stick_no {
-        qb.push(" AND s.stick_no = ").push_bind(v);
     }
     if let Some(v) = f.result {
         qb.push(" AND s.overall_result = ").push_bind(v);
@@ -286,8 +282,6 @@ mod tests {
         assert_eq!(stick_stats(&pool, &aa).await.unwrap().total, 2);
         let ng = StickFilter { result: Some(2), ..Default::default() };
         assert_eq!(stick_stats(&pool, &ng).await.unwrap().total, 2);
-        let no = StickFilter { stick_no: Some(12), ..Default::default() };
-        assert_eq!(stick_stats(&pool, &no).await.unwrap().total, 1);
         let later = StickFilter { from: Some(Utc::now() + chrono::Duration::hours(1)), ..Default::default() };
         assert_eq!(stick_stats(&pool, &later).await.unwrap().total, 0);
         let before = StickFilter { to: Some(start - chrono::Duration::hours(1)), ..Default::default() };

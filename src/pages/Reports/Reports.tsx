@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Alert, Button, Card, DatePicker, Empty, InputNumber, Select, Spin, Table, message } from "antd";
+import { Alert, Button, Card, DatePicker, Empty, Select, Spin, Table, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { FileExcelOutlined, FileTextOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
@@ -18,12 +18,12 @@ import "./Reports.css";
 interface Draft {
   preset: "today" | "week" | "custom";
   from: Dayjs | null; to: Dayjs | null;
-  productCode?: string; stickNo?: number | null; result?: number; buttResult?: number; tipResult?: number;
+  productCode?: string; result?: number; buttResult?: number; tipResult?: number;
 }
 const defaults = (): Draft => ({ preset: "week", from: dayjs().subtract(6, "day").startOf("day"), to: dayjs().startOf("day") });
 const toFilter = (d: Draft): StickFilter => ({
   from: d.from!.startOf("day").toISOString(), to: d.to!.add(1, "day").startOf("day").toISOString(),
-  productCode: d.productCode, stickNo: d.stickNo ?? undefined, result: d.result,
+  productCode: d.productCode, result: d.result,
   buttResult: d.buttResult, tipResult: d.tipResult,
 });
 const empty = (description = "Không có dữ liệu theo bộ lọc") => <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={description} />;
@@ -122,7 +122,6 @@ export default function Reports() {
           <label className="filter-field"><span>Đến ngày</span><DatePicker value={draft.to} format="DD/MM/YYYY" placeholder="Chọn ngày" onChange={(to) => setDraft((d) => ({ ...d, to, preset: "custom" }))} /></label>
           <label className="filter-field"><span>SKU</span><Select showSearch allowClear placeholder="Tất cả SKU" value={draft.productCode} loading={skus.loading}
             options={(skus.data ?? []).map((r) => ({ value: r.productCode, label: r.productCode || "Chưa gán SKU" }))} onChange={(productCode) => setDraft((d) => ({ ...d, productCode }))} /></label>
-          <label className="filter-field"><span>Số gậy</span><InputNumber value={draft.stickNo} min={-2147483648} max={2147483647} precision={0} placeholder="Số gậy" onChange={(stickNo) => setDraft((d) => ({ ...d, stickNo }))} /></label>
         </div>
         <div className="report-filter-bottom">
           <div className="report-result-filters">
@@ -147,7 +146,6 @@ export default function Reports() {
     {(report.error || list.error || skus.error) && <Alert type="error" showIcon title={report.error || list.error || skus.error} />}
     <p className="report-note">Bộ lọc đã áp dụng: {dayjs(filter.from).format("DD/MM/YYYY")} – {dayjs(filter.to).subtract(1, "day").format("DD/MM/YYYY")}
       {filter.productCode !== undefined ? ` · SKU ${filter.productCode || "Chưa gán SKU"}` : " · Tất cả SKU"}
-      {filter.stickNo !== undefined ? ` · Gậy #${filter.stickNo}` : ""}
       {filter.result !== undefined ? ` · Overall ${filter.result === 1 ? "OK" : filter.result === 2 ? "NG" : "Chưa đo"}` : ""}
       {filter.buttResult !== undefined ? ` · BUTT ${filter.buttResult === 1 ? "OK" : "NG"}` : ""}
       {filter.tipResult !== undefined ? ` · TIP ${filter.tipResult === 1 ? "OK" : "NG"}` : ""}

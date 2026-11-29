@@ -5,7 +5,7 @@ use super::{
 };
 use crate::db::DbPool;
 use crate::plc::{PlcHandle, PlcStatus};
-use crate::production::Production;
+use crate::production::{Mode, Production, Selection, Snapshot};
 use tauri::State;
 
 #[tauri::command]
@@ -42,6 +42,112 @@ pub async fn recipe_save(
         .try_lock()
         .map_err(|_| "Đang nạp hoặc xác nhận công thức. Vui lòng chờ trước khi lưu.")?;
     store::save(&db.get()?, recipe).await
+}
+
+/// Select production without writing recipe registers. Both roles share this boundary.
+#[tauri::command]
+pub async fn production_confirm(
+    app: tauri::AppHandle,
+    production: State<'_, Production>,
+    auth: State<'_, crate::auth::Auth>,
+    db: State<'_, DbPool>,
+    plc: State<'_, PlcHandle>,
+    transfer: State<'_, RecipeTransfer>,
+    lifecycle: State<'_, crate::shutdown::Shutdown>,
+    customer: String,
+    sku: String,
+) -> Result<Snapshot, String> {
+    let _access = auth.require(&db, false).await?;
+    let _operation = lifecycle.operation()?;
+    let _transition = production
+        .transition
+        .try_lock()
+        .map_err(|_| "Đang xử lý SKU hoặc công thức. Vui lòng chờ.")?;
+    transfer.ensure_shutdown_safe()?;
+    let recipe = store::get(&db.get()?, &sku).await?;
+    if recipe.summary.customer != customer {
+        return Err("Mã hàng không thuộc khách hàng đã chọn.".into());
+    }
+    let mode = if recipe.summary.configured {
+        super::encode::encode(&recipe).map_err(|_| RECIPE_REQUIRED)?;
+        super::encode::check_result_capacity(&recipe).map_err(|_| RECIPE_REQUIRED)?;
+        Mode::Recipe {
+            revision: Some(recipe.summary.recipe_rev),
+        }
+    } else {
+        Mode::ExistingPlc
+    };
+    let _pause = lifecycle.pause_collection().await?;
+    let mut connection = plc.subscribe_status();
+    if *connection.borrow_and_update() != PlcStatus::Connected {
+        return Err("PLC chưa kết nối.".into());
+    }
+    let status = transfer.status(&plc).await;
+    invalidate_unknown_production(&app, &production, &status);
+    verify_selection(&status, &recipe)?;
+    ensure_drained(&plc).await?;
+    // Do not commit from a status read taken before the data/ACK checks.
+    let status = transfer.status(&plc).await;
+    invalidate_unknown_production(&app, &production, &status);
+    verify_selection(&status, &recipe)?;
+    production.confirm(&app, customer, sku, mode, &connection)?;
+    Ok(production.get())
+}
+
+const RECIPE_REQUIRED: &str = "Vui lòng nạp công thức tại trang Công thức đo.";
+
+// A running production does not require Idle=1, but its confirmed parameters must remain known.
+fn matches_usage(status: &TransferStatus, selection: &Selection, mode: &Mode) -> bool {
+    !status.busy
+        && !status.needs_reconcile
+        && status.read_error.is_none()
+        && status.handshake.as_ref().is_some_and(|h| {
+            h.pc_cmd == 0
+                && h.plc_ack == 0
+                && match mode {
+                    Mode::ExistingPlc => true,
+                    Mode::Recipe { revision } => {
+                        h.act_sku == selection.sku && Some(h.act_rev) == *revision
+                    }
+                }
+        })
+}
+
+fn invalidate_unknown_production(
+    app: &tauri::AppHandle,
+    production: &Production,
+    status: &TransferStatus,
+) {
+    let current = production.get();
+    if current.error.is_none()
+        && current
+            .selection
+            .as_ref()
+            .is_some_and(|selection| !matches_usage(status, selection, &current.mode))
+    {
+        production.uncertain(app);
+    }
+}
+
+fn handshake_ready(status: &TransferStatus) -> bool {
+    !status.busy
+        && !status.needs_reconcile
+        && status.read_error.is_none()
+        && status
+            .handshake
+            .as_ref()
+            .is_some_and(|h| h.pc_cmd == 0 && h.plc_ack == 0 && h.plc_idle == 1)
+}
+
+fn verify_selection(status: &TransferStatus, recipe: &Recipe) -> Result<(), String> {
+    if recipe.summary.configured {
+        if !matches_recipe(status, recipe) {
+            return Err(RECIPE_REQUIRED.into());
+        }
+    } else if !handshake_ready(status) {
+        return Err("Máy chưa dừng hoặc chưa xác minh được handshake PLC.".into());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -109,32 +215,62 @@ pub async fn recipe_plc_status(
     connection.borrow_and_update();
     let status = transfer.status(&plc).await;
     let snapshot = production.get();
-    if snapshot.error.is_none() {
-        return Ok(status);
-    }
     let Some(selection) = snapshot.selection else {
         return Ok(status);
     };
+    // Keep the revision actually confirmed on the PLC, independent of later DB saves.
+    let mut mode = snapshot.mode;
+    if snapshot.error.is_none() {
+        if !matches_usage(&status, &selection, &mode) {
+            production.uncertain(&app);
+        }
+        return Ok(status);
+    }
     production.uncertain(&app);
-    let Some(h) = status.handshake.as_ref() else { return Ok(status); };
-    if status.busy || status.needs_reconcile || h.pc_cmd != 0 || h.plc_ack != 0
-        || h.plc_idle != 1 || h.act_sku != selection.sku {
+    if !handshake_ready(&status) {
         return Ok(status);
     }
-    let pool = db.get()?;
-    let Ok(recipe) = store::get(&pool, &selection.sku).await else { return Ok(status); };
-    if recipe.summary.customer != selection.customer || !matches_recipe(&status, &recipe)
-        || super::encode::encode(&recipe).is_err() || super::encode::check_result_capacity(&recipe).is_err() {
+    if matches!(mode, Mode::Recipe { revision: None }) {
+        // Backward compatibility for selections saved before modes/revisions existed.
+        let pool = db.get()?;
+        let Ok(recipe) = store::get(&pool, &selection.sku).await else {
+            return Ok(status);
+        };
+        if recipe.summary.customer != selection.customer
+            || !matches_recipe(&status, &recipe)
+            || super::encode::encode(&recipe).is_err()
+            || super::encode::check_result_capacity(&recipe).is_err()
+        {
+            return Ok(status);
+        }
+        mode = Mode::Recipe {
+            revision: Some(recipe.summary.recipe_rev),
+        };
+    }
+    let matches_mode = |status: &TransferStatus| {
+        handshake_ready(status) && matches_usage(status, &selection, &mode)
+    };
+    if !matches_mode(&status) {
         return Ok(status);
     }
-    let Ok(_operation) = lifecycle.operation() else { return Ok(status); };
-    let Ok(_pause) = lifecycle.pause_collection().await else { return Ok(status); };
+    let Ok(_operation) = lifecycle.operation() else {
+        return Ok(status);
+    };
+    let Ok(_pause) = lifecycle.pause_collection().await else {
+        return Ok(status);
+    };
     // Preserve the collection boundary used by manual confirmation. Re-read the
     // handshake after pausing; the earlier status alone is not commit evidence.
     let status = transfer.status(&plc).await;
-    if matches_recipe(&status, &recipe) && ensure_drained(&plc).await.is_ok()
-        && !connection.has_changed().unwrap_or(true) && *connection.borrow() == PlcStatus::Connected {
-        production.confirm(&app, selection.customer, selection.sku, &connection)?;
+    if matches_mode(&status)
+        && ensure_drained(&plc).await.is_ok()
+        && !connection.has_changed().unwrap_or(true)
+        && *connection.borrow() == PlcStatus::Connected
+    {
+        // A final status read also protects the saved existing-PLC mode at reconnect.
+        if matches_mode(&transfer.status(&plc).await) {
+            production.confirm(&app, selection.customer, selection.sku, mode, &connection)?;
+        }
     }
     Ok(status)
 }
@@ -180,23 +316,53 @@ pub async fn recipe_reconcile(
 }
 
 async fn ensure_drained(plc: &PlcHandle) -> Result<(), String> {
+    use crate::plc::registers::record;
     let control = crate::plc::control::read_control_area(plc)
         .await
         .map_err(|e| e.to_string())?;
+    if control.format_version != 1
+        || control.record_size != record::LEN as i16
+        || control.buffer_count != record::COUNT as i16
+    {
+        return Err(
+            "Chưa xác minh được cấu trúc dữ liệu PLC. Chưa thể chuyển SKU sản xuất.".into(),
+        );
+    }
     if control.data_ready != 0
         || control.pc_read_done != 0
         || control.total_count != control.pc_read_count
     {
         return Err("PLC còn kết quả chưa được xác nhận hoặc chưa xóa ACK dữ liệu. Chưa thể chuyển SKU sản xuất.".into());
     }
+    for index in 0..record::COUNT {
+        let flags = plc
+            .read_holding_registers(record::start(index) + record::STATUS, 1)
+            .await
+            .map_err(|e| e.to_string())?;
+        if flags.len() != 1 || flags[0] & record::status::VALID != 0 {
+            return Err("PLC còn bản ghi chưa xử lý. Chưa thể chuyển SKU sản xuất.".into());
+        }
+    }
+    let final_control = crate::plc::control::read_control_area(plc)
+        .await
+        .map_err(|e| e.to_string())?;
+    if final_control.data_ready != 0
+        || final_control.pc_read_done != 0
+        || final_control.total_count != control.total_count
+        || final_control.pc_read_count != control.pc_read_count
+    {
+        return Err(
+            "Dữ liệu PLC thay đổi trong lúc kiểm tra. Vui lòng dừng máy rồi thử lại.".into(),
+        );
+    }
     Ok(())
 }
 
 fn matches_recipe(status: &TransferStatus, recipe: &Recipe) -> bool {
-    !status.busy && !status.needs_reconcile && status.read_error.is_none()
-        && status.handshake.as_ref().is_some_and(|h|
-            h.pc_cmd == 0 && h.plc_ack == 0 && h.plc_idle == 1
-                && h.act_sku == recipe.summary.sku && h.act_rev == recipe.summary.recipe_rev)
+    handshake_ready(status)
+        && status.handshake.as_ref().is_some_and(|h| {
+            h.act_sku == recipe.summary.sku && h.act_rev == recipe.summary.recipe_rev
+        })
 }
 
 // Both roles share this backend-only commit. Collection remains paused until it returns.
@@ -224,11 +390,13 @@ async fn finish_production(
     }
     if report.outcome == Outcome::Failed {
         let current = production.get();
-        if current
-            .selection
-            .as_ref()
-            .is_none_or(|s| s.sku != report.handshake.act_sku)
-        {
+        let unchanged = match current.mode {
+            Mode::ExistingPlc => current.selection.is_some(),
+            Mode::Recipe { revision } => current.selection.as_ref().is_some_and(|s| {
+                s.sku == report.handshake.act_sku && revision == Some(report.handshake.act_rev)
+            }),
+        };
+        if !unchanged {
             production.uncertain(app);
         }
         return Ok(report);
@@ -248,14 +416,27 @@ async fn finish_production(
             return Err("Chưa xác nhận được đúng công thức và handshake hoàn tất trên PLC.".into());
         }
         ensure_drained(plc).await?;
+        if !matches_recipe(&transfer.status(plc).await, &recipe) {
+            return Err("Trạng thái công thức PLC đã thay đổi trong lúc xác nhận.".into());
+        }
         if connection.has_changed().unwrap_or(true) || *connection.borrow() != PlcStatus::Connected
         {
             return Err("Kết nối PLC đã thay đổi khi xác nhận SKU sản xuất.".into());
         }
-        production.confirm(app, recipe.summary.customer, recipe.summary.sku, connection)
+        production.confirm(
+            app,
+            recipe.summary.customer,
+            recipe.summary.sku,
+            Mode::Recipe {
+                revision: Some(recipe.summary.recipe_rev),
+            },
+            connection,
+        )
     })
     .await
-    .unwrap_or_else(|_| Err("Hết thời gian xác nhận SKU sản xuất. Cần kiểm tra và đối chiếu lại PLC.".into()));
+    .unwrap_or_else(|_| {
+        Err("Hết thời gian xác nhận SKU sản xuất. Cần kiểm tra và đối chiếu lại PLC.".into())
+    });
     if let Err(message) = confirm {
         production.uncertain(app);
         return Err(TransferError::unknown(message));

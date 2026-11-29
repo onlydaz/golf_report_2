@@ -6,10 +6,10 @@
 .history-filters .ant-card-body { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
 .history-filter-row {
   display: grid; gap: 12px; align-items: end;
-  grid-template-columns: minmax(135px,1fr) minmax(135px,1fr) minmax(160px,1.35fr) minmax(145px,1fr) minmax(110px,.8fr) auto;
+  grid-template-columns: minmax(135px,1fr) minmax(135px,1fr) minmax(160px,1.35fr) minmax(145px,1fr) auto;
 }
-.history-filter-row .ant-picker, .history-filter-row .ant-input-number, .history-filter-row .ant-select { width: 100%; }
-.history-filter-row .ant-picker, .history-filter-row .ant-input-number, .history-filter-row .ant-select,
+.history-filter-row .ant-picker, .history-filter-row .ant-select { width: 100%; }
+.history-filter-row .ant-picker, .history-filter-row .ant-select,
 .history-filter-row .ant-btn { min-height: 38px; font-size: 14px; }
 .history-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
@@ -46,7 +46,8 @@
 .history-page .saved-stick-table .ant-table-thead > tr:nth-child(2) > th { padding-top: 18px !important; }
 
 @media (max-width: 1400px) {
-  .history-filter-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .history-filter-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .history-filter-actions { grid-column: 1 / -1; justify-content: flex-end; }
 }
 @media (max-width: 850px) {
   .history-filter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }

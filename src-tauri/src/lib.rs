@@ -203,6 +203,7 @@ pub fn run() {
             auth::commands::users_reset_password,
             auth::commands::users_set_active,
             production::production_get,
+            recipe::commands::production_confirm,
             shutdown::app_shutdown,
             plc_status,
             plc::diagnostics::plc_diagnostics,

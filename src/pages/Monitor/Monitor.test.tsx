@@ -12,6 +12,7 @@ vi.mock("../../lib/useQuery", () => ({ useQuery: vi.fn() }));
 const live = () => ({ plcStatus: { state: "connected" as const }, dbStatus: { connected: true, error: null },
   info: null, last: null, savedTick: 0 });
 const production = () => ({ snapshot: { selection: { customer: "MCC" as const, sku: "MH1287S" }, error: null, revision: 1,
+  mode: { kind: "recipe" as const, revision: 1 },
   sessionId: "current-session", sessionStartedAt: "2026-11-26T00:00:00Z" },
   selecting: false, select: vi.fn() });
 const lastRecord = (): LiveRecord => ({ productionSession: "current-session", receivedAt: new Date(), save: { state: "saved", id: 1 }, record: {
@@ -34,7 +35,7 @@ describe("monitor active SKU", () => {
   it("shows only the selected SKU in its card without a PLC mismatch warning", () => {
     const html = render();
     expect(html).toContain('<strong class="monitor-sku">MH1287S</strong>');
-    expect(html).not.toContain("Khách hàng:");
+    expect(html).toContain("Khách hàng:");
     expect(html).not.toContain("Người vận hành chọn");
     expect(html).not.toContain("PLC đã áp dụng:");
     expect(html).not.toContain("SKU không khớp");

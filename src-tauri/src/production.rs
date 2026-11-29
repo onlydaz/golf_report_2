@@ -21,10 +21,33 @@ impl Selection {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Mode {
+    ExistingPlc,
+    Recipe { revision: Option<i32> },
+}
+
+impl Default for Mode {
+    fn default() -> Self {
+        // Older selection files require verification against their saved recipe.
+        Self::Recipe { revision: None }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct SavedProduction {
+    #[serde(flatten)]
+    selection: Selection,
+    #[serde(default)]
+    mode: Mode,
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub selection: Option<Selection>,
+    pub mode: Mode,
     pub error: Option<String>,
     pub revision: u64,
     pub session_id: String,
@@ -41,22 +64,29 @@ pub struct Production {
 impl Production {
     pub fn load(path: PathBuf) -> Self {
         let result = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice::<Selection>(&bytes)
+            Ok(bytes) => serde_json::from_slice::<SavedProduction>(&bytes)
                 .map_err(|e| e.to_string())
                 .and_then(|s| {
-                    s.validate()?;
+                    s.selection.validate()?;
+                    if matches!(s.mode, Mode::Recipe { revision: Some(rev) } if rev <= 0) {
+                        return Err("Phiên bản công thức đã lưu không hợp lệ.".into());
+                    }
                     Ok(Some(s))
                 }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.to_string()),
         };
-        let (selection, error) = match result {
+        let (selection, mode, error) = match result {
             Ok(s) => {
                 let error = s.as_ref().map(|_| UNCONFIRMED.to_string());
-                (s, error)
+                match s {
+                    Some(saved) => (Some(saved.selection), saved.mode, error),
+                    None => (None, Mode::default(), error),
+                }
             }
             Err(e) => (
                 None,
+                Mode::default(),
                 Some(format!("Không đọc được SKU sản xuất đã lưu: {e}")),
             ),
         };
@@ -67,6 +97,7 @@ impl Production {
             confirmation: Mutex::new(None),
             state: Mutex::new(Snapshot {
                 selection,
+                mode,
                 error,
                 revision: 0,
                 session_id: format!("{}-0", started_at.to_rfc3339()),
@@ -80,19 +111,29 @@ impl Production {
         // Collection must fail closed immediately, even before the connection event
         // task has published the disconnect to the UI.
         if snapshot.selection.is_some() && snapshot.error.is_none() {
-            let valid = self.confirmation.lock().unwrap().as_ref().is_some_and(|connection| {
-                !connection.has_changed().unwrap_or(true)
-                    && *connection.borrow() == crate::plc::PlcStatus::Connected
-            });
-            if !valid { snapshot.error = Some(UNCONFIRMED.into()); }
+            let valid = self
+                .confirmation
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|connection| {
+                    !connection.has_changed().unwrap_or(true)
+                        && *connection.borrow() == crate::plc::PlcStatus::Connected
+                });
+            if !valid {
+                snapshot.error = Some(UNCONFIRMED.into());
+            }
         }
         snapshot
     }
 
-    fn set(&self, selection: Selection) -> Result<Snapshot, String> {
+    fn set(&self, selection: Selection, mode: Mode) -> Result<Snapshot, String> {
         selection.validate()?;
         let mut state = self.state.lock().unwrap();
-        if state.selection.as_ref() == Some(&selection) && state.error.is_none() {
+        if state.selection.as_ref() == Some(&selection)
+            && state.mode == mode
+            && state.error.is_none()
+        {
             return Ok(state.clone());
         }
         // Publish in memory only after the complete selection is persisted.
@@ -101,7 +142,10 @@ impl Production {
             let tmp = self.path.with_extension("tmp");
             let mut file = std::fs::File::create(&tmp)?;
             use std::io::Write;
-            file.write_all(&serde_json::to_vec(&selection)?)?;
+            file.write_all(&serde_json::to_vec(&SavedProduction {
+                selection: selection.clone(),
+                mode: mode.clone(),
+            })?)?;
             file.sync_all()?;
             drop(file);
             std::fs::rename(tmp, &self.path)?;
@@ -111,6 +155,7 @@ impl Production {
         let sku_changed =
             state.selection.as_ref().map(|s| s.sku.as_str()) != Some(selection.sku.as_str());
         state.selection = Some(selection);
+        state.mode = mode;
         state.error = None;
         state.revision += 1;
         if sku_changed {
@@ -125,16 +170,22 @@ impl Production {
         Ok(state.clone())
     }
 
-    /// Called only by the shared recipe command after PLC verification, while collection is paused.
+    /// Commit only after verifying the selected mode, while collection is paused.
     pub fn confirm(
         &self,
         app: &tauri::AppHandle,
         customer: String,
         sku: String,
+        mode: Mode,
         connection: &tokio::sync::watch::Receiver<crate::plc::PlcStatus>,
     ) -> Result<(), String> {
+        if connection.has_changed().unwrap_or(true)
+            || *connection.borrow() != crate::plc::PlcStatus::Connected
+        {
+            return Err("Kết nối PLC đã thay đổi khi xác nhận SKU sản xuất.".into());
+        }
+        let snapshot = self.set(Selection { customer, sku }, mode)?;
         *self.confirmation.lock().unwrap() = Some(connection.clone());
-        let snapshot = self.set(Selection { customer, sku })?;
         let _ = app.emit("production://changed", &snapshot);
         Ok(())
     }
@@ -142,7 +193,9 @@ impl Production {
     pub fn uncertain(&self, app: &tauri::AppHandle) {
         let snapshot = {
             let mut state = self.state.lock().unwrap();
-            if state.error.is_some() { return; }
+            if state.error.is_some() {
+                return;
+            }
             state.error = Some(UNCONFIRMED.into());
             state.revision += 1;
             state.clone()
@@ -175,24 +228,47 @@ mod tests {
             customer: "TM".into(),
             sku: "MH1253R".into(),
         };
-        state.set(first.clone()).unwrap();
+        state.set(first.clone(), Mode::default()).unwrap();
         let first_session = state.get();
-        state.set(first.clone()).unwrap();
+        state.set(first.clone(), Mode::default()).unwrap();
         assert_eq!(state.get().session_id, first_session.session_id);
-        assert_eq!(state.get().session_started_at, first_session.session_started_at);
-        assert!(state.set(Selection { customer: "UNKNOWN".into(), sku: "MH1253R".into() }).is_err());
-        assert!(state.set(Selection { customer: "TM".into(), sku: "".into() }).is_err());
+        assert_eq!(
+            state.get().session_started_at,
+            first_session.session_started_at
+        );
+        assert!(
+            state
+                .set(
+                    Selection {
+                        customer: "UNKNOWN".into(),
+                        sku: "MH1253R".into()
+                    },
+                    Mode::default()
+                )
+                .is_err()
+        );
+        assert!(
+            state
+                .set(
+                    Selection {
+                        customer: "TM".into(),
+                        sku: "".into()
+                    },
+                    Mode::default()
+                )
+                .is_err()
+        );
         let captured = state.get().selection.unwrap();
         let second = Selection {
             customer: "MCC".into(),
             sku: "MH1287S".into(),
         };
-        state.set(second.clone()).unwrap();
+        state.set(second.clone(), Mode::default()).unwrap();
         let second_session = state.get().session_id;
         assert_ne!(second_session, first_session.session_id);
-        state.set(first.clone()).unwrap();
+        state.set(first.clone(), Mode::default()).unwrap();
         assert_ne!(state.get().session_id, first_session.session_id);
-        state.set(second.clone()).unwrap();
+        state.set(second.clone(), Mode::default()).unwrap();
         assert_eq!(captured, first);
         assert_eq!(Production::load(path.clone()).get().selection, Some(second));
         std::fs::write(&path, b"broken").unwrap();

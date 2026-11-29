@@ -32,7 +32,6 @@ export interface StickFilter {
   from?: string;
   to?: string;
   productCode?: string;
-  stickNo?: number;
   result?: ResultCode;
   buttResult?: ResultCode;
   tipResult?: ResultCode;

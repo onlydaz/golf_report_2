@@ -89,7 +89,10 @@ function StationDetails({ name, station }: { name: StationName; station: RecipeS
 function OperatorRecipe({ recipe, loading, applyButton }: { recipe?: RecipeData; loading: boolean; applyButton: ReactNode }) {
   const [showDetails, setShowDetails] = useState(false);
   return <Card className="section-card" title={`Công thức đo · ${recipe?.sku ?? "—"}`}
-    extra={recipe && <Tag color={recipe.configured ? "green" : "gold"}>{recipe.configured ? "Đã thiết lập" : "Chưa thiết lập"}</Tag>}>
+    extra={recipe && <Space wrap>
+      <Tag color={recipe.configured ? "green" : "gold"}>{recipe.configured ? "Đã thiết lập" : "Chưa thiết lập"}</Tag>
+      {recipe.configured && <Tag>Phiên bản đã lưu: {recipe.recipeRev}</Tag>}
+    </Space>}>
     {!recipe ? <Empty description={loading ? "Đang tải công thức…" : "Chọn mã hàng để xem công thức đo"} />
       : !recipe.configured && <Alert type="info" showIcon title="Chưa thiết lập công thức. Vui lòng liên hệ quản trị viên." />}
     <div className="recipe-operator-actions">
@@ -254,6 +257,7 @@ export default function Recipe() {
         {canEdit && saved && <div className="recipe-summary">
           <Space wrap>
             <Tag color={saved.configured ? "green" : "gold"}>{saved.configured ? "Đã thiết lập" : "Chưa thiết lập"}</Tag>
+            {saved.configured && <Tag>Phiên bản đã lưu: {saved.recipeRev}</Tag>}
             {dirty && <Tag color="orange">Có thay đổi chưa lưu</Tag>}</Space>
         </div>}
       </div>
@@ -267,6 +271,7 @@ export default function Recipe() {
     <Card className="section-card" title="Công thức đang áp dụng trên PLC">
       <div className="recipe-plc-summary">
         <div><span>Mã hàng đang áp dụng</span><strong>{plcConnected ? plcRecipe?.handshake?.actSku || "—" : "—"}</strong></div>
+        <div><span>Phiên bản trên PLC</span><strong>{plcConnected ? plcRecipe?.handshake?.actRev ?? "—" : "—"}</strong></div>
         <div><span>Cho phép đổi công thức</span><strong className="recipe-change-status" data-allowed={changeAllowed ?? "unknown"}>
           {changeAllowed === null ? "Chưa xác định" : changeAllowed ? "Có" : "Không"}
         </strong></div>

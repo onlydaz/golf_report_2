@@ -87,7 +87,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         if (!disposed) receiveProduction(value);
       } catch (e) {
         if (!disposed && !productionRef.current) setProduction({ selection: null, revision: -1,
-          sessionId: "", sessionStartedAt: "", error: errorText(e) });
+          mode: { kind: "recipe", revision: null }, sessionId: "", sessionStartedAt: "", error: errorText(e) });
       }
     })();
     return () => { disposed = true; off?.(); };

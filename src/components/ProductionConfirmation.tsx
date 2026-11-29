@@ -1,11 +1,12 @@
 import { useLive, useProduction } from "../app/LiveProvider";
+import { productionStatus } from "../lib/production";
 import "./ProductionConfirmation.css";
 
 export default function ProductionConfirmation() {
   const { snapshot } = useProduction();
   const { plcStatus } = useLive();
-  const confirmed = plcStatus?.state === "connected" && !!snapshot?.selection && !snapshot?.error;
-  return <small className="production-confirmation" data-confirmed={confirmed} role="status">
-    {confirmed ? "Đã xác nhận với PLC" : "Chưa xác nhận với PLC"}
+  const status = productionStatus(snapshot, plcStatus?.state === "connected");
+  return <small className="production-confirmation" data-confirmed={status.confirmed} role="status">
+    {status.label}
   </small>;
 }
