@@ -135,6 +135,20 @@ pub struct TransferStatus {
     pub read_error: Option<String>,
 }
 
+impl TransferStatus {
+    pub(super) fn failure_detail(&self) -> String {
+        let values = match &self.handshake {
+            Some(h) => format!("PC_Cmd={}; PLC_Ack={}; PLC_Idle={}", h.pc_cmd, h.plc_ack, h.plc_idle),
+            None => "PC_Cmd=unavailable; PLC_Ack=unavailable; PLC_Idle=unavailable".into(),
+        };
+        format!(
+            "FC03; PC_Cmd=D20000(modbus={}); PLC_Ack=D20001(modbus={}); PLC_Idle=D20002(modbus={}); {values}; busy={}; needs_reconcile={}; read_error={}",
+            HANDSHAKE_BASE, HANDSHAKE_BASE + 1, HANDSHAKE_BASE + 2,
+            self.busy, self.needs_reconcile, self.read_error.as_deref().unwrap_or("none")
+        )
+    }
+}
+
 #[derive(Clone)]
 struct Expected {
     sku: String,
@@ -287,6 +301,7 @@ impl RecipeTransfer {
         // A writer may have started while we were reading. Do not expose its partial handshake.
         let Ok(pending) = self.pending.try_lock() else {
             result.busy = true;
+            result.read_error = read.err();
             return result;
         };
         result.needs_reconcile = pending.is_some();
@@ -346,8 +361,9 @@ struct Link<'a> {
 impl<'a> Link<'a> {
     fn new(plc: &'a PlcHandle) -> Result<Self, String> {
         let mut status = plc.subscribe_status();
-        if *status.borrow_and_update() != PlcStatus::Connected {
-            return Err("PLC chưa kết nối.".into());
+        let connection = status.borrow_and_update().clone();
+        if connection != PlcStatus::Connected {
+            return Err(format!("PLC chưa kết nối (kind=not_connected; state={connection:?})."));
         }
         Ok(Self { plc, status })
     }
@@ -363,7 +379,9 @@ impl<'a> Link<'a> {
         Ok(())
     }
     async fn read(&mut self, deadline: Instant) -> Result<Handshake, String> {
-        self.check().map_err(|e| e.to_string())?;
+        self.check().map_err(|e| {
+            format!("kind={}; {e}; state={:?}", e.kind(), *self.status.borrow())
+        })?;
         let words = timeout_at(
             deadline,
             self.plc
@@ -373,13 +391,20 @@ impl<'a> Link<'a> {
         .map_err(|_| {
             crate::logging::Entry::new("ERROR", "Recipe", "handshake_read_timeout", "Hết thời gian đọc handshake công thức")
                 .detail("stage=read_handshake; timeout=3s").send();
-            "Hết thời gian chờ phản hồi handshake (3 giây).".to_string()
+            "kind=timeout; Hết thời gian chờ phản hồi handshake (3 giây).".to_string()
         })?
-        .map_err(|e| format!("Không đọc được handshake: {e}"))?;
-        self.check().map_err(|e| e.to_string())?;
+        .map_err(|e| format!("Không đọc được handshake: kind={}; {e}", e.kind()))?;
+        self.check().map_err(|e| {
+            format!("kind={}; {e}; state={:?}", e.kind(), *self.status.borrow())
+        })?;
         Handshake::decode(&words).inspect_err(|_| {
             crate::logging::Entry::new("ERROR", "Recipe", "handshake_decode_failed", "Không giải mã được handshake công thức")
                 .detail(format!("word_count={}", words.len())).send();
+        }).map_err(|e| {
+            format!(
+                "kind=decode; {e}; raw PC_Cmd={:?}; PLC_Ack={:?}; PLC_Idle={:?}",
+                words.first(), words.get(1), words.get(2)
+            )
         })
     }
     async fn write_chunk(&self, addr: u16, words: Vec<u16>) -> Result<(), PlcError> {

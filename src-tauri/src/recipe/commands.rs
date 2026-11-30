@@ -103,6 +103,7 @@ pub async fn production_confirm(
 ) -> Result<Snapshot, String> {
     let log_sku = sku.clone();
     let mut log_actor = "Người vận hành".to_owned();
+    let mut handshake_failure = None;
     let result: Result<Snapshot, String> = async {
         let _access = auth.require(&db, crate::auth::Role::Operator).await?;
         let _session = auth.hold_session().await;
@@ -121,17 +122,25 @@ pub async fn production_confirm(
         let mode = selection_mode(&recipe)?;
         let _pause = lifecycle.pause_collection().await?;
         let mut connection = plc.subscribe_status();
-        if *connection.borrow_and_update() != PlcStatus::Connected {
+        let connection_state = connection.borrow_and_update().clone();
+        if connection_state != PlcStatus::Connected {
+            handshake_failure = Some(format!(
+                "stage=before_handshake_read; kind=not_connected; state={connection_state:?}; PC_Cmd(D20000)=unavailable; PLC_Ack(D20001)=unavailable; PLC_Idle(D20002)=unavailable; handshake_not_read"
+            ));
             return Err("PLC chưa kết nối.".into());
         }
         let status = transfer.status(&plc).await;
         invalidate_unknown_production(&app, &production, &status);
-        verify_handshake(&status)?;
+        verify_handshake(&status).inspect_err(|reason| {
+            handshake_failure = Some(format!("stage=before_drain; reason={reason}; {}", status.failure_detail()));
+        })?;
         ensure_drained(&plc).await?;
         // Do not commit from a status read taken before the data/ACK checks.
         let status = transfer.status(&plc).await;
         invalidate_unknown_production(&app, &production, &status);
-        verify_handshake(&status)?;
+        verify_handshake(&status).inspect_err(|reason| {
+            handshake_failure = Some(format!("stage=after_drain; reason={reason}; {}", status.failure_detail()));
+        })?;
         if recipe.summary.configured && !matches_recipe(&status, &recipe) {
             let report = apply_and_confirm(
                 &app,
@@ -155,7 +164,7 @@ pub async fn production_confirm(
         Ok(production.get())
     }.await;
     let level = if result.is_ok() { "INFO" } else { "ERROR" };
-    let detail = if result.is_ok() { "success" } else { "failed" };
+    let detail = handshake_failure.as_deref().unwrap_or(if result.is_ok() { "success" } else { "failed" });
     crate::logging::Entry::new(level, "SKU", "production_confirm", &format!("Xác nhận hoặc chuyển SKU sản xuất: {}", if result.is_ok() { "thành công" } else { "không thành công" }))
         .actor(log_actor).context(crate::logging::Context {
             sku: Some(log_sku), production_session: result.as_ref().ok().map(|snapshot| snapshot.session_id.clone()),
@@ -219,10 +228,30 @@ fn handshake_ready(status: &TransferStatus) -> bool {
 }
 
 fn verify_handshake(status: &TransferStatus) -> Result<(), String> {
-    if !handshake_ready(status) {
-        return Err("Máy chưa dừng hoặc chưa xác minh được handshake PLC.".into());
+    if handshake_ready(status) {
+        return Ok(());
     }
-    Ok(())
+    if status.read_error.is_some() {
+        return Err("Không đọc hoặc giải mã được handshake PLC. Kiểm tra kết nối PLC và chi tiết nhật ký.".into());
+    }
+    if status.busy {
+        return Err("Đang có thao tác công thức PLC; chưa thể xác minh handshake.".into());
+    }
+    let Some(h) = &status.handshake else {
+        return Err("Chưa có dữ liệu handshake PLC để xác minh.".into());
+    };
+    let mut reasons = Vec::new();
+    if h.plc_idle == 0 {
+        reasons.push("Máy chưa dừng (PLC_Idle=0).");
+    } else if h.plc_idle != 1 {
+        reasons.push("Trạng thái PLC_Idle không hợp lệ; chưa xác nhận máy đã dừng.");
+    }
+    if h.pc_cmd != 0 || h.plc_ack != 0 {
+        reasons.push("Handshake PLC chưa hoàn tất (PC_Cmd hoặc PLC_Ack chưa về 0).");
+    } else if status.needs_reconcile {
+        reasons.push("Handshake công thức cần được đối soát trước khi đổi SKU.");
+    }
+    Err(reasons.join(" "))
 }
 
 #[tauri::command]
