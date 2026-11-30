@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { db, errorText, onDbError, onDbStatus, onSaved, type AppInfo, type DbStatus } from "../lib/db";
-import { recipeApi, type RecipePlcStatus } from "../lib/recipe";
+import { recipeApi, type RecipeCatalog, type RecipePlcStatus } from "../lib/recipe";
+import { useQuery } from "../lib/useQuery";
 import {
   onControlArea,
   onPlcStatus,
@@ -37,6 +38,7 @@ interface Live {
   last: LiveRecord | null;
   /** Incremented on every `db://saved`, so pages can re-query. */
   savedTick: number;
+  catalog: RecipeCatalog;
 }
 
 /** Changes every poll (500 ms): kept apart so pages that do not show it are not re-rendered. */
@@ -97,6 +99,10 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [dbStatus, setDbStatus] = useState<DbStatus>({ connected: false, error: null });
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [savedTick, setSavedTick] = useState(0);
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  const catalogQuery = useQuery(dbStatus.connected, recipeApi.list, [catalogRevision]);
+  const catalog = useMemo(() => ({ data: catalogQuery.data, loading: catalogQuery.loading, error: catalogQuery.error }),
+    [catalogQuery.data, catalogQuery.loading, catalogQuery.error]);
   const [recipeApplying, setRecipeApplying] = useState(false);
   const [recipeSnapshot, setRecipeSnapshot] = useState<{ connection: PlcStatus; status: RecipePlcStatus }>();
   const recipeRead = useRef<Promise<RecipePlcStatus> | undefined>(undefined);
@@ -167,6 +173,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEvents(() => [
+    recipeApi.onChanged(() => setCatalogRevision(value => value + 1)),
     onPlcStatus(setPlcStatus),
     onControlArea((c) => setControl({ control: c, lastPoll: new Date(), pollError: null })),
     onPollError((e) => setControl((prev) => ({ ...prev, pollError: e }))),
@@ -196,8 +203,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   ]);
 
   const live = useMemo(
-    () => ({ plcStatus, dbStatus, info, last, savedTick }),
-    [plcStatus, dbStatus, info, last, savedTick],
+    () => ({ plcStatus, dbStatus, info, last, savedTick, catalog }),
+    [plcStatus, dbStatus, info, last, savedTick, catalog],
   );
   const liveRecipe = useMemo(() => ({ status: recipeStatus,
     applying: recipeApplying, setApplying, draftDirty, setDraftDirty }),

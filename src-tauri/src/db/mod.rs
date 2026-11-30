@@ -123,6 +123,12 @@ impl DbStatusState {
 pub struct DbPool(Arc<OnceLock<PgPool>>);
 
 impl DbPool {
+    #[cfg(test)]
+    pub(crate) fn for_test(pool: PgPool) -> Self {
+        let shared = Self::default();
+        shared.0.set(pool).unwrap();
+        shared
+    }
     /// The pool, or an error message for the frontend while the DB is unreachable.
     pub fn get(&self) -> Result<PgPool, String> {
         self.0.get().cloned().ok_or_else(|| "Chưa kết nối cơ sở dữ liệu".to_string())
@@ -131,7 +137,7 @@ impl DbPool {
 
 #[tauri::command]
 pub async fn db_status(auth: tauri::State<'_, crate::auth::Auth>, db: tauri::State<'_, DbPool>, state: tauri::State<'_, DbStatusState>) -> Result<DbStatus, String> {
-    let _access = auth.require(&db, false).await?;
+    let _access = auth.require(&db, crate::auth::Role::Operator).await?;
     Ok(state.get())
 }
 

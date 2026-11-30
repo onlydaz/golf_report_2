@@ -1,16 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { useControl, useLive, useProduction, type LiveRecord } from "../../app/LiveProvider";
+import { useControl, useLive, useLiveRecipe, useProduction, type LiveRecord } from "../../app/LiveProvider";
 import Monitor from "./Monitor";
 import { useQuery } from "../../lib/useQuery";
 import { db } from "../../lib/db";
 
-vi.mock("../../app/LiveProvider", () => ({ useLive: vi.fn(), useControl: vi.fn(), useProduction: vi.fn() }));
+vi.mock("../../app/LiveProvider", () => ({ useLive: vi.fn(), useControl: vi.fn(), useProduction: vi.fn(), useLiveRecipe: vi.fn() }));
 vi.mock("../../lib/useQuery", () => ({ useQuery: vi.fn() }));
+vi.mock("../../app/AuthProvider", () => ({ useAuth: () => ({ role: "OPERATOR", user: null }) }));
 
 const live = () => ({ plcStatus: { state: "connected" as const }, dbStatus: { connected: true, error: null },
-  info: null, last: null, savedTick: 0 });
+  info: null, last: null, savedTick: 0, catalog: { data: [], loading: false, error: "" } });
 const production = () => ({ snapshot: { selection: { customer: "MCC" as const, sku: "MH1287S" }, error: null, revision: 1,
   mode: { kind: "recipe" as const, revision: 1 },
   sessionId: "current-session", sessionStartedAt: "2026-11-26T00:00:00Z" },
@@ -29,6 +30,7 @@ describe("monitor active SKU", () => {
     vi.mocked(useQuery).mockReturnValue({ data: undefined, loading: false, error: "" });
     vi.mocked(useLive).mockReturnValue(live());
     vi.mocked(useProduction).mockReturnValue(production());
+    vi.mocked(useLiveRecipe).mockReturnValue({ status: undefined, applying: false, setApplying: vi.fn(), draftDirty: false, setDraftDirty: vi.fn() });
     vi.mocked(useControl).mockReturnValue({ control: null, lastPoll: null, pollError: null });
   });
 
@@ -41,6 +43,11 @@ describe("monitor active SKU", () => {
     expect(html).not.toContain("SKU không khớp");
     vi.mocked(useLive).mockReturnValue({ ...live(), last: lastRecord() });
     expect(render()).toContain('<strong class="monitor-sku">MH1287S</strong>');
+  });
+
+  it("hides SKU changes for Operator", () => {
+    const html = render();
+    expect(html).not.toContain("Đổi SKU");
   });
 
   it("keeps the selected SKU when PLC disconnects", () => {

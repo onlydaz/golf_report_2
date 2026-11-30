@@ -10,6 +10,7 @@ import { useOpenStick } from "../../lib/useOpenStick";
 import { db, type SkuSummary, type StickFilter } from "../../lib/db";
 import { fmtDateTime, fmtInt, fmtRate } from "../../lib/format";
 import { useQuery } from "../../lib/useQuery";
+import { skuFilterOptions } from "../../lib/recipe";
 import "./History.css";
 
 const PAGE_SIZE = 10;
@@ -44,7 +45,7 @@ const skuColumns: ColumnsType<SkuSummary> = [
 ];
 
 export default function History() {
-  const { dbStatus } = useLive();
+  const { dbStatus, catalog } = useLive();
   const connected = dbStatus.connected;
   const [draft, setDraft] = useState<Draft>({});
   const [filter, setFilter] = useState<StickFilter>({});
@@ -102,7 +103,7 @@ export default function History() {
   const total = sticks.data?.total ?? 0;
   const shownFrom = total ? (page - 1) * PAGE_SIZE + 1 : 0;
   const shownTo = Math.min(page * PAGE_SIZE, total);
-  const error = stats.error || skus.error || sticks.error || skuOptions.error;
+  const error = stats.error || skus.error || sticks.error || skuOptions.error || catalog.error;
 
   return (
     <div className="history-page">
@@ -131,8 +132,8 @@ export default function History() {
               allowClear
               placeholder="Tất cả SKU"
               value={draft.productCode}
-              loading={skuOptions.loading}
-              options={(skuOptions.data ?? []).map((r) => ({ value: r.productCode, label: r.productCode || "Chưa gán SKU" }))}
+              loading={skuOptions.loading || catalog.loading}
+              options={skuFilterOptions(catalog.data ?? [], (skuOptions.data ?? []).map(row => row.productCode))}
               onChange={(v) => setDraft((d) => ({ ...d, productCode: v }))}
             />
           </label>

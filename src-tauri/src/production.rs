@@ -14,10 +14,7 @@ pub struct Selection {
 impl Selection {
     fn validate(&self) -> Result<(), String> {
         crate::recipe::model::validate_sku(&self.sku)?;
-        if !matches!(self.customer.as_str(), "TM" | "MCC") {
-            return Err("Khách hàng không hợp lệ.".into());
-        }
-        Ok(())
+        crate::recipe::model::validate_customer(&self.customer)
     }
 }
 
@@ -210,13 +207,50 @@ pub async fn production_get(
     db: State<'_, crate::db::DbPool>,
     state: State<'_, Production>,
 ) -> Result<Snapshot, String> {
-    let _access = auth.require(&db, false).await?;
+    let _access = auth.require(&db, crate::auth::Role::Operator).await?;
     Ok(state.get())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepts_new_customer_names_without_relaxing_sku_validation() {
+        assert!(Selection { customer: "Khách hàng mới".into(), sku: "NEW-SKU".into() }.validate().is_ok());
+        assert!(Selection { customer: "Khách hàng mới".into(), sku: "SKU\0".into() }.validate().is_err());
+    }
+
+    #[test]
+    fn failed_persistence_keeps_the_previous_sku_and_production_session() {
+        let dir = std::env::temp_dir().join(format!(
+            "golf-production-commit-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap(),
+        ));
+        let path = dir.join("selection.json");
+        let state = Production::load(path.clone());
+        state.set(
+            Selection { customer: "TM".into(), sku: "MH1253R".into() },
+            Mode::ExistingPlc,
+        ).unwrap();
+        let previous = state.get();
+        // A directory at the temporary-file path forces persistence to fail before publication.
+        std::fs::create_dir(path.with_extension("tmp")).unwrap();
+        assert!(state.set(
+            Selection { customer: "MCC".into(), sku: "MH1287S".into() },
+            Mode::Recipe { revision: Some(1) },
+        ).is_err());
+        let current = state.get();
+        assert_eq!(current.selection, previous.selection);
+        assert_eq!(current.mode, previous.mode);
+        assert_eq!(current.session_id, previous.session_id);
+        assert_eq!(current.session_started_at, previous.session_started_at);
+        assert_eq!(current.revision, previous.revision);
+        std::fs::remove_dir(path.with_extension("tmp")).unwrap();
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn selection_survives_restart_and_snapshots_do_not_change() {
@@ -240,7 +274,7 @@ mod tests {
             state
                 .set(
                     Selection {
-                        customer: "UNKNOWN".into(),
+                        customer: " ".into(),
                         sku: "MH1253R".into()
                     },
                     Mode::default()

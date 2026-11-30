@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { emptyPoint,
-  recipeErrors, recipeApplyBlockReason, transferFailure, recipeApi } from "./recipe";
+  recipeErrors, recipeApplyBlockReason, transferFailure, recipeApi,
+  copyRecipeStations, customerOptions, skuFilterOptions, skuValidationError } from "./recipe";
 import type { Recipe, RecipeStation, RecipePlcStatus } from "./recipe";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -16,6 +17,44 @@ const valid = (): Recipe => ({ id: 1, customer: "TM", sku: "MH1253R", recipeRev:
         posLinear: 0, posPressFixed: 0, posForce: 0, load: 100, bend: 1,
       }) },
   } });
+
+describe("recipe catalog and copying", () => {
+  it("copies all station values while retaining the target identity and revision", () => {
+    const target = { ...valid(), id: 2, sku: "TARGET", customer: "Khách hàng mới", recipeRev: 7 };
+    const source = { ...valid(), configured: true, recipeRev: 3 };
+    source.stations.butt.points[9] = { posLinear: 9, posPressFixed: 8, posForce: 7, load: 6, bend: 5 };
+    source.stations.tip.enabled = 0;
+    const original = structuredClone(target);
+    const copy = copyRecipeStations(target, source);
+    expect(copy).toEqual({ ...target, stations: source.stations });
+    expect(target).toEqual(original);
+    copy.stations.butt.points[9].load = 999;
+    expect(source.stations.butt.points[9].load).toBe(6);
+    expect(copy.stations.tip.points).toHaveLength(10);
+    expect(copy.recipeRev).toBe(7);
+  });
+
+  it("does not manufacture station differences or accept an unconfigured/self source", () => {
+    const target = valid();
+    const source = { ...valid(), sku: "SOURCE", configured: true };
+    expect(copyRecipeStations(target, source).stations).toEqual(target.stations);
+    expect(() => copyRecipeStations(target, { ...source, configured: false })).toThrow();
+    expect(() => copyRecipeStations(target, { ...source, sku: target.sku })).toThrow();
+  });
+
+  it("merges unmeasured catalog SKUs with historical and unassigned identities without duplicates", () => {
+    const recipes = [valid(), { ...valid(), sku: "NEW", customer: "Khách hàng mới" }];
+    expect(customerOptions(recipes).map(row => row.value)).toEqual(["TM", "Khách hàng mới"]);
+    const options = skuFilterOptions(recipes, ["", "LEGACY", "MH1253R"]);
+    expect(options.map(row => row.value).sort()).toEqual(["", "LEGACY", "MH1253R", "NEW"]);
+    expect(options.find(row => row.value === "")?.label).toBe("Chưa gán SKU");
+  });
+
+  it("keeps the existing PLC ASCII and 20-byte SKU boundary", () => {
+    expect(skuValidationError("A".repeat(20))).toBeNull();
+    for (const sku of ["", "  ", "A".repeat(21), "MÃ-HÀNG", "SKU\0"]) expect(skuValidationError(sku)).not.toBeNull();
+  });
+});
 
 describe("recipe validation and editing", () => {
   it("requires explicit Enable and used parameters without filling defaults", () => {

@@ -3,7 +3,8 @@ import { Alert, Button, Card, Empty, Modal, Select, Spin, Table, Tag, message } 
 import { SwapOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { useNavigate } from "react-router";
-import { useControl, useLive, useProduction, type SaveState } from "../../app/LiveProvider";
+import { useAuth } from "../../app/AuthProvider";
+import { useControl, useLive, useLiveRecipe, useProduction, type SaveState } from "../../app/LiveProvider";
 import BendChart from "../../components/BendChart";
 import PageHeader from "../../components/PageHeader";
 import PointTable from "../../components/PointTable";
@@ -12,7 +13,7 @@ import { useOpenStick } from "../../lib/useOpenStick";
 import { useQuery } from "../../lib/useQuery";
 import { db, errorText, type StickPage, type StickRow, type StickStats } from "../../lib/db";
 import { productionApi, productionStatus, type ProductionSelection } from "../../lib/production";
-import { recipeApi } from "../../lib/recipe";
+import { customerOptions } from "../../lib/recipe";
 import { type StickRecord } from "../../lib/plc";
 import { PLC_LOAD_SOURCE, fmtInt, fmtKg, fmtNum, fmtRate, fmtTime } from "../../lib/format";
 import "./Monitor.css";
@@ -26,31 +27,35 @@ function count(v: number | undefined, loading: boolean) {
   return v === undefined && loading ? <Spin size="small" /> : fmtInt(v ?? 0);
 }
 
-function ProductionSkuCard() {
+export function ProductionSkuCard() {
+  const { role } = useAuth();
+  const canOperate = role !== "OPERATOR";
   const { snapshot } = useProduction();
-  const { dbStatus, plcStatus } = useLive();
+  const { applying, setApplying } = useLiveRecipe();
+  const { dbStatus, plcStatus, catalog } = useLive();
   const [open, setOpen] = useState(false);
-  const [customer, setCustomer] = useState<ProductionSelection["customer"]>("TM");
+  useEffect(() => { if (!canOperate) setOpen(false); }, [canOperate]);
+  const [customer, setCustomer] = useState<ProductionSelection["customer"]>();
   const [sku, setSku] = useState<string>();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
   const [messages, messageHolder] = message.useMessage();
-  const list = useQuery(open && dbStatus.connected, recipeApi.list, [open], false);
-  const selected = list.data?.find(row => row.customer === customer && row.sku === sku);
+  const list = catalog.data ?? [];
+  const selected = list.find(row => row.customer === customer && row.sku === sku);
   const showSelection = () => {
-    setCustomer(snapshot?.selection?.customer ?? "TM");
+    setCustomer(snapshot?.selection?.customer ?? list[0]?.customer);
     setSku(snapshot?.selection?.sku);
     setError(""); setOpen(true);
   };
   const confirm = async () => {
-    if (!selected || inFlight.current) return;
-    inFlight.current = true; setConfirming(true); setError("");
+    if (!canOperate || !selected || applying || inFlight.current) return;
+    inFlight.current = true; setConfirming(true); setApplying(true); setError("");
     try {
-      await productionApi.confirm({ customer, sku: selected.sku });
+      await productionApi.confirm({ customer: selected.customer, sku: selected.sku });
       setOpen(false); messages.success("Đã xác nhận SKU sản xuất.");
     } catch (e) { setError(errorText(e)); }
-    finally { inFlight.current = false; setConfirming(false); }
+    finally { inFlight.current = false; setConfirming(false); setApplying(false); }
   };
   return <>
     {messageHolder}
@@ -61,27 +66,27 @@ function ProductionSkuCard() {
       <strong className="monitor-sku">{snapshot?.selection?.sku ?? "0"}</strong>
       <div className="monitor-sku-actions">
         <small>Khách hàng: {snapshot?.selection?.customer ?? "—"}</small>
-        <Button size="small" icon={<SwapOutlined />} onClick={showSelection}>Đổi SKU</Button>
+        {canOperate && <Button size="small" icon={<SwapOutlined />} disabled={applying} onClick={showSelection}>Đổi SKU</Button>}
       </div>
     </Card>
     <Modal centered open={open} title="Lựa chọn mã hàng" okText="Xác nhận SKU" cancelText="Hủy"
       confirmLoading={confirming} closable={!confirming} maskClosable={!confirming} keyboard={!confirming}
       cancelButtonProps={{ disabled: confirming }}
-      okButtonProps={{ disabled: !selected || list.loading || !dbStatus.connected }}
+      okButtonProps={{ disabled: confirming || applying || !selected || catalog.loading || !dbStatus.connected }}
       onCancel={() => { if (!inFlight.current) setOpen(false); }} onOk={() => { void confirm(); }}>
       <div className="monitor-sku-selection">
         <label className="filter-field"><span>Khách hàng</span>
           <Select aria-label="Khách hàng sản xuất" value={customer} disabled={confirming}
-            options={[{ value: "TM" }, { value: "MCC" }]}
+            options={customerOptions(list)}
             onChange={value => { setCustomer(value); setSku(undefined); setError(""); }} />
         </label>
         <label className="filter-field"><span>Mã hàng (SKU)</span>
-          <Select aria-label="SKU sản xuất" value={sku} placeholder="Chọn mã hàng" loading={list.loading}
+          <Select aria-label="SKU sản xuất" value={sku} placeholder="Chọn mã hàng" loading={catalog.loading}
             disabled={confirming || !dbStatus.connected} showSearch
-            options={list.data?.filter(row => row.customer === customer).map(row => ({ value: row.sku, label: row.sku }))}
+            options={list.filter(row => row.customer === customer).map(row => ({ value: row.sku, label: row.sku }))}
             onChange={value => { setSku(value); setError(""); }} />
         </label>
-        {(error || list.error) && <Alert type="error" showIcon title={error || list.error} />}
+        {(error || catalog.error) && <Alert type="error" showIcon title={error || catalog.error} />}
       </div>
     </Modal>
   </>;

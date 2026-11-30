@@ -1,9 +1,11 @@
 pub mod commands;
 mod repository;
+#[cfg(test)]
+mod tests;
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use chrono::{DateTime, Utc};
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use serde::Serialize;
 use sqlx::PgPool;
 use std::time::{Duration, Instant};
@@ -21,10 +23,76 @@ pub struct User {
     pub updated_at: DateTime<Utc>,
 }
 
+const IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Role {
+    Operator,
+    Leader,
+    Admin,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionState {
+    role: Role,
+    user: Option<User>,
+    session_id: Option<String>,
+    reason: Option<String>,
+}
+
+impl SessionState {
+    fn operator(reason: Option<&str>) -> Self {
+        Self {
+            role: Role::Operator,
+            user: None,
+            session_id: None,
+            reason: reason.map(str::to_owned),
+        }
+    }
+    fn authenticated(user: User, session: &Session) -> Self {
+        Self {
+            role: if user.role == "ADMIN" {
+                Role::Admin
+            } else {
+                Role::Leader
+            },
+            user: Some(user),
+            session_id: Some(session.id.clone()),
+            reason: None,
+        }
+    }
+}
+
 struct Session {
+    id: String,
+    last_activity: std::sync::Mutex<Instant>,
     user_id: i64,
     // Detect password resets in other running instances without a session table.
     password_hash: String,
+}
+
+impl Session {
+    fn new(user_id: i64, password_hash: String) -> Self {
+        Self {
+            user_id,
+            password_hash,
+            id: format!("{:016x}{:016x}", OsRng.next_u64(), OsRng.next_u64()),
+            last_activity: std::sync::Mutex::new(Instant::now()),
+        }
+    }
+    fn expired(&self, now: Instant) -> bool {
+        now.saturating_duration_since(*self.last_activity.lock().unwrap()) >= IDLE_TIMEOUT
+    }
+    fn touch(&self, id: &str, now: Instant) -> bool {
+        let mut last = self.last_activity.lock().unwrap();
+        if self.id != id || now.saturating_duration_since(*last) >= IDLE_TIMEOUT {
+            return false;
+        }
+        *last = (*last).max(now);
+        true
+    }
 }
 
 #[derive(Default)]
@@ -61,7 +129,7 @@ pub struct Auth {
 
 // Retained through the entire command: logout cannot interrupt an authorized transfer.
 pub struct Access<'a> {
-    _session: RwLockReadGuard<'a, Option<Session>>,
+    _session: Option<RwLockReadGuard<'a, Option<Session>>>,
 }
 
 impl Auth {
@@ -81,20 +149,74 @@ impl Auth {
             .filter(|row| row.user.is_active && row.password_hash == session.password_hash))
     }
 
+    pub async fn state(&self, db: &crate::db::DbPool) -> Result<SessionState, String> {
+        // Ordinary polling shares the lock with in-flight commands and activity.
+        // Only a demotion needs exclusive access, so active users can renew while a transfer runs.
+        {
+            let session = self.session.read().await;
+            let Some(saved) = session.as_ref() else {
+                return Ok(SessionState::operator(None));
+            };
+            if !saved.expired(Instant::now()) {
+                if let Some(row) = Self::current(&db.get()?, saved).await? {
+                    if !saved.expired(Instant::now()) {
+                        return Ok(SessionState::authenticated(row.user, saved));
+                    }
+                }
+            }
+        }
+        // Wait for commands holding Access to finish before publishing a demotion.
+        let mut session = self.session.write().await;
+        let Some(saved) = session.as_ref() else {
+            return Ok(SessionState::operator(None));
+        };
+        if saved.expired(Instant::now()) {
+            *session = None;
+            return Ok(SessionState::operator(Some("idle")));
+        }
+        match Self::current(&db.get()?, saved).await? {
+            Some(row) => Ok(SessionState::authenticated(row.user, saved)),
+            None => {
+                *session = None;
+                Ok(SessionState::operator(Some("revoked")))
+            }
+        }
+    }
+
     pub async fn require<'a>(
         &'a self,
         db: &crate::db::DbPool,
-        admin: bool,
+        minimum: Role,
     ) -> Result<Access<'a>, String> {
+        if minimum == Role::Operator {
+            return Ok(Access { _session: None });
+        }
         let session = self.session.read().await;
-        let saved = session.as_ref().ok_or("Vui lòng đăng nhập để tiếp tục.")?;
+        let saved = session
+            .as_ref()
+            .ok_or("Vui lòng đăng nhập Leader hoặc Admin để sử dụng chức năng này.")?;
+        if saved.expired(Instant::now()) {
+            return Err(
+                "Phiên đã hết hạn sau 15 phút không hoạt động. Vui lòng đăng nhập lại.".into(),
+            );
+        }
         let row = Self::current(&db.get()?, saved)
             .await?
             .ok_or("Phiên đăng nhập không còn hợp lệ. Vui lòng đăng nhập lại.")?;
-        if admin && row.user.role != "ADMIN" {
+        let role = if row.user.role == "ADMIN" {
+            Role::Admin
+        } else {
+            Role::Leader
+        };
+        if role < minimum {
             return Err("Chỉ Quản trị viên được sử dụng chức năng này.".into());
         }
-        Ok(Access { _session: session })
+        if saved.expired(Instant::now()) {
+            return Err("Phiên đăng nhập đã hết hạn.".into());
+        }
+        Ok(Access {
+            _session: Some(session),
+        })
     }
 }
 

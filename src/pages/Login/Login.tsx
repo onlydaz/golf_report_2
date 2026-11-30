@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Alert, Button, Form, Input } from "antd";
+import { Alert, Button, Form, Input, Modal } from "antd";
 import { LockOutlined, UserOutlined } from "@ant-design/icons";
-import { useNavigate } from "react-router";
 import { useAuth } from "../../app/AuthProvider";
 import { errorText } from "../../lib/db";
 import logo from "../../assets/logo-new-ocean.png";
@@ -17,9 +16,8 @@ export function AuthScreen({ children }: { children: ReactNode }) {
   </section></main>;
 }
 
-export default function Login() {
+export default function Login({ onClose }: { onClose: () => void }) {
   const { login, error: sessionError } = useAuth();
-  const navigate = useNavigate();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -27,15 +25,16 @@ export default function Login() {
     setBusy(true); setError("");
     try {
       await login(values.username, values.password);
-      form.resetFields(); navigate("/monitor", { replace: true });
+      form.resetFields(); onClose();
     } catch (e) { setError(errorText(e)); form.setFieldValue("password", ""); }
     finally { setBusy(false); }
   };
-  return <AuthScreen>
-    <header className="auth-form-heading">
+  return <Modal open centered width={420} className="login-modal" footer={null} closable={!busy} keyboard={!busy}
+    title={<header className="login-modal-heading">
+      <span className="login-modal-icon" aria-hidden="true"><UserOutlined /></span>
       <h2>Đăng nhập</h2>
-      <p>Đăng nhập để sử dụng phần mềm</p>
-    </header>
+    </header>}
+    onCancel={() => { if (!busy) onClose(); }} maskClosable={false} destroyOnHidden>
     {(error || sessionError) && <Alert type="error" showIcon title={error || sessionError} className="auth-error" />}
     <Form form={form} layout="vertical" onFinish={submit} disabled={busy} preserve={false} clearOnDestroy>
       <Form.Item name="username" label="Tên đăng nhập" rules={[{ required: true, whitespace: true, message: "Vui lòng nhập tên đăng nhập." }]}>
@@ -46,5 +45,5 @@ export default function Login() {
       </Form.Item>
       <Button type="primary" htmlType="submit" block loading={busy}>Đăng nhập</Button>
     </Form>
-  </AuthScreen>;
+  </Modal>;
 }

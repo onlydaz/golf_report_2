@@ -12,6 +12,7 @@ import { ResultTag } from "../../components/Result";
 import { db, errorText, type PointSummary, type StickFilter, type StickRow } from "../../lib/db";
 import { PLC_LOAD_SOURCE, fmtDateTime, fmtInt, fmtKg, fmtNum, fmtRate } from "../../lib/format";
 import { useQuery } from "../../lib/useQuery";
+import { skuFilterOptions } from "../../lib/recipe";
 import { QualityCharts, Histogram } from "./ReportCharts";
 import "./Reports.css";
 
@@ -50,7 +51,7 @@ const measurementColumns: ColumnsType<StickRow> = [
 ];
 
 export default function Reports() {
-  const { dbStatus } = useLive();
+  const { dbStatus, catalog } = useLive();
   const [draft, setDraft] = useState<Draft>(defaults);
   const [filter, setFilter] = useState<StickFilter>(() => toFilter(defaults()));
   const [revision, setRevision] = useState(0);
@@ -120,8 +121,8 @@ export default function Reports() {
           </div></div>
           <label className="filter-field"><span>Từ ngày</span><DatePicker value={draft.from} format="DD/MM/YYYY" placeholder="Chọn ngày" onChange={(from) => setDraft((d) => ({ ...d, from, preset: "custom" }))} /></label>
           <label className="filter-field"><span>Đến ngày</span><DatePicker value={draft.to} format="DD/MM/YYYY" placeholder="Chọn ngày" onChange={(to) => setDraft((d) => ({ ...d, to, preset: "custom" }))} /></label>
-          <label className="filter-field"><span>SKU</span><Select showSearch allowClear placeholder="Tất cả SKU" value={draft.productCode} loading={skus.loading}
-            options={(skus.data ?? []).map((r) => ({ value: r.productCode, label: r.productCode || "Chưa gán SKU" }))} onChange={(productCode) => setDraft((d) => ({ ...d, productCode }))} /></label>
+          <label className="filter-field"><span>SKU</span><Select showSearch allowClear placeholder="Tất cả SKU" value={draft.productCode} loading={skus.loading || catalog.loading}
+            options={skuFilterOptions(catalog.data ?? [], (skus.data ?? []).map(row => row.productCode))} onChange={(productCode) => setDraft((d) => ({ ...d, productCode }))} /></label>
         </div>
         <div className="report-filter-bottom">
           <div className="report-result-filters">
@@ -143,7 +144,7 @@ export default function Reports() {
       </form>
       {validation && <Alert type="warning" showIcon title={validation} />}
     </Card>
-    {(report.error || list.error || skus.error) && <Alert type="error" showIcon title={report.error || list.error || skus.error} />}
+    {(report.error || list.error || skus.error || catalog.error) && <Alert type="error" showIcon title={report.error || list.error || skus.error || catalog.error} />}
     <p className="report-note">Bộ lọc đã áp dụng: {dayjs(filter.from).format("DD/MM/YYYY")} – {dayjs(filter.to).subtract(1, "day").format("DD/MM/YYYY")}
       {filter.productCode !== undefined ? ` · SKU ${filter.productCode || "Chưa gán SKU"}` : " · Tất cả SKU"}
       {filter.result !== undefined ? ` · Overall ${filter.result === 1 ? "OK" : filter.result === 2 ? "NG" : "Chưa đo"}` : ""}

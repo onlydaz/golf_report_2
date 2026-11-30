@@ -12,7 +12,7 @@ import type { MeasurementNavigation } from "../lib/useOpenStick";
 
 /** Keep the originating page mounted so its filters, SKU and pagination survive Back. */
 export default function Workspace() {
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   const location = useLocation();
   const isDetail = location.pathname.startsWith("/measurements/");
   const background = isDetail ? (location.state as MeasurementNavigation | null)?.background : undefined;
@@ -35,7 +35,7 @@ export default function Workspace() {
         <Route path="/history" element={<History />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/plc" element={<PlcConnection />} />
-        <Route path="/recipe" element={<Recipe />} />
+        <Route path="/recipe" element={role !== "OPERATOR" ? <Recipe key={user?.id} /> : <Navigate to="/monitor" replace />} />
         <Route path="/users" element={user?.role === "ADMIN" ? <Users /> : <Navigate to="/monitor" replace />} />
         <Route path="/measurements/:id" element={null} />
         <Route path="*" element={<Navigate to="/monitor" replace />} />

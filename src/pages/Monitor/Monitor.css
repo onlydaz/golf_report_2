@@ -10,7 +10,7 @@
 }
 .monitor-top > .ant-card > .ant-card-body { padding: 16px 14px; height: 100%; }
 .monitor-sku { display: block; font-size: 20px; color: var(--c-navy-800); overflow-wrap: anywhere; }
-.monitor-sku-actions { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: 7px; }
+.monitor-sku-actions { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 24px; margin-top: 7px; }
 .monitor-sku-actions small { font-size: 12px; color: var(--c-navy-500); }
 .monitor-sku-selection { display: flex; flex-direction: column; gap: 16px; padding-top: 8px; }
 .monitor-count > .ant-card-body > strong {

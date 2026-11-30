@@ -12,7 +12,7 @@ pub async fn plc_status(
     db: State<'_, DbPool>,
     plc: State<'_, PlcHandle>,
 ) -> Result<PlcStatus, String> {
-    let _access = auth.require(&db, false).await?;
+    let _access = auth.require(&db, crate::auth::Role::Operator).await?;
     Ok(plc.status())
 }
 
@@ -24,7 +24,7 @@ pub async fn plc_read_coils(
     addr: u16,
     count: u16,
 ) -> Result<Vec<bool>, String> {
-    let _access = auth.require(&db, true).await?;
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
     plc.read_coils(addr, count).await.map_err(|e| e.to_string())
 }
 
@@ -36,7 +36,7 @@ pub async fn plc_read_discrete_inputs(
     addr: u16,
     count: u16,
 ) -> Result<Vec<bool>, String> {
-    let _access = auth.require(&db, true).await?;
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
     plc.read_discrete_inputs(addr, count)
         .await
         .map_err(|e| e.to_string())
@@ -50,7 +50,7 @@ pub async fn plc_read_holding_registers(
     addr: u16,
     count: u16,
 ) -> Result<Vec<u16>, String> {
-    let _access = auth.require(&db, true).await?;
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
     plc.read_holding_registers(addr, count)
         .await
         .map_err(|e| e.to_string())
@@ -64,7 +64,7 @@ pub async fn plc_read_input_registers(
     addr: u16,
     count: u16,
 ) -> Result<Vec<u16>, String> {
-    let _access = auth.require(&db, true).await?;
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
     plc.read_input_registers(addr, count)
         .await
         .map_err(|e| e.to_string())
@@ -77,7 +77,7 @@ pub async fn plc_read_control_area(
     db: State<'_, DbPool>,
     plc: State<'_, PlcHandle>,
 ) -> Result<ControlArea, String> {
-    let _access = auth.require(&db, true).await?;
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
     read_control_area(&plc).await.map_err(|e| e.to_string())
 }
 
@@ -90,7 +90,7 @@ pub async fn plc_reset_read_count(
     production: State<'_, crate::production::Production>,
     lifecycle: State<'_, crate::shutdown::Shutdown>,
 ) -> Result<(), String> {
-    let _access = auth.require(&db, true).await?;
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
     let _operation = lifecycle.operation()?;
     let _transition = production
         .transition

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Avatar, Dropdown, Layout, Menu, message } from "antd";
 import { LockOutlined, LogoutOutlined, UpOutlined, UserOutlined } from "@ant-design/icons";
 import { Outlet, useLocation, useNavigate } from "react-router";
@@ -7,6 +7,7 @@ import { useAuth } from "../app/AuthProvider";
 import { roleLabel } from "../lib/auth";
 import { errorText } from "../lib/db";
 import ChangePasswordModal from "../components/ChangePasswordModal";
+import Login from "../pages/Login/Login";
 import type { MeasurementNavigation } from "../lib/useOpenStick";
 import logo from "../assets/logo-new-ocean.png";
 import "./MainLayout.css";
@@ -36,11 +37,14 @@ function DatabaseBanner() {
 }
 
 export default function MainLayout() {
-  const { user, logout } = useAuth();
+  const { user, role, notice, error, logout } = useAuth();
+  const [loggingIn, setLoggingIn] = useState(false);
   const { applying } = useLiveRecipe();
   const [changingPassword, setChangingPassword] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [messages, holder] = message.useMessage();
+  useEffect(() => { if (!user) setChangingPassword(false); }, [user]);
+  useEffect(() => { if (notice) messages.info(notice); }, [notice, messages]);
   const accountBusy = loggingOut || applying;
   const signOut = async () => {
     setLoggingOut(true);
@@ -48,9 +52,10 @@ export default function MainLayout() {
     catch (e) { messages.error(errorText(e)); }
     finally { setLoggingOut(false); }
   };
-  const menuItems = user?.role === "ADMIN" ? [...items,
+  const menuItems = items.filter(item => item.key !== "/recipe" || role !== "OPERATOR");
+  if (role === "ADMIN") menuItems.push(
     { key: "/users", icon: <span className="sidebar-number">6</span>, label: "Quản lý tài khoản" },
-  ] : items;
+  );
   const navigate = useNavigate();
   const { pathname, state } = useLocation();
   const selectedPath = pathname.startsWith("/measurements/")
@@ -72,23 +77,24 @@ export default function MainLayout() {
         <Menu theme="dark" mode="inline" selectedKeys={[selectedPath]} items={menuItems} onClick={({ key }) => navigate(key)} />
         <div className="sidebar-account">
           <Dropdown trigger={["click"]} placement="topLeft" disabled={accountBusy} menu={{
-            items: [
+            items: user ? [
               { key: "password", icon: <LockOutlined />, label: "Đổi mật khẩu", disabled: accountBusy },
               { key: "logout", icon: <LogoutOutlined />, label: "Đăng xuất", danger: true, disabled: accountBusy },
-            ],
+            ] : [{ key: "login", icon: <UserOutlined />, label: "Đăng nhập" }],
             onClick: ({ key }) => {
               if (accountBusy) return;
               if (key === "password") setChangingPassword(true);
+              else if (key === "login") setLoggingIn(true);
               else if (key === "logout") void signOut();
             },
           }}>
             <button type="button" className="sidebar-account-trigger" disabled={accountBusy} aria-label="Mở menu tài khoản" aria-haspopup="menu">
               <Avatar size={40} icon={<UserOutlined />} />
               <span className="sidebar-account-details">
-                <strong title={user?.username}>{user?.username}</strong>
-                <span>{user && roleLabel(user.role)}</span>
+                <strong title={user?.username}>{user?.username ?? roleLabel(role)}</strong>
+                {user && <span>{roleLabel(role)}</span>}
               </span>
-              <UpOutlined className="sidebar-account-arrow" />
+              {user && <UpOutlined className="sidebar-account-arrow" />}
             </button>
           </Dropdown>
         </div>
@@ -96,10 +102,12 @@ export default function MainLayout() {
       <Layout>
         <Layout.Content className="main-content">
           <DatabaseBanner />
+          {error && <Alert type="error" showIcon title={error} />}
           <Outlet />
         </Layout.Content>
       </Layout>
-      {changingPassword && <ChangePasswordModal onClose={() => setChangingPassword(false)} />}
+      {changingPassword && user && <ChangePasswordModal key={user.id} onClose={() => setChangingPassword(false)} />}
+      {loggingIn && <Login onClose={() => setLoggingIn(false)} />}
     </Layout>
   );
 }

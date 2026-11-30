@@ -65,6 +65,13 @@ pub fn validate_sku(sku: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub fn validate_customer(customer: &str) -> Result<(), String> {
+    if customer.trim().is_empty() || customer.contains('\0') {
+        return Err("Khách hàng không hợp lệ.".into());
+    }
+    Ok(())
+}
+
 // REAL is IEEE-754 binary32 in the workbook. This is a representation limit,
 // not an assumed machine travel/load limit. Preserve entered precision in DB.
 fn finite(value: Option<f64>) -> bool {
@@ -135,6 +142,17 @@ impl SaveRecipe {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn customers_are_names_not_plc_identifiers_and_skus_keep_the_mapping_limit() {
+        assert!(validate_customer("Khách hàng mới").is_ok());
+        assert!(validate_customer(" ").is_err());
+        assert!(validate_customer("customer\0").is_err());
+        assert!(validate_sku(&"A".repeat(20)).is_ok());
+        for sku in [" ".to_string(), "A".repeat(21), "Mã-hàng".into(), "SKU\0".into()] {
+            assert!(validate_sku(&sku).is_err());
+        }
+    }
 
     pub fn valid_recipe() -> SaveRecipe {
         let mut butt = Station {

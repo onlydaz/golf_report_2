@@ -211,6 +211,37 @@ async fn apply(t: &RecipeTransfer, h: &Harness) -> Result<TransferReport, Transf
 }
 
 #[tokio::test]
+async fn matching_active_recipe_does_not_write_again() {
+    let h = harness(Machine::default()).await;
+    let t = transfer();
+    assert_eq!(apply(&t, &h).await.unwrap().outcome, Outcome::Success);
+    h.machine.lock().unwrap().writes.clear();
+    assert_eq!(apply(&t, &h).await.unwrap().outcome, Outcome::Success);
+    assert!(h.machine.lock().unwrap().writes.is_empty());
+}
+
+#[tokio::test]
+async fn changing_only_active_revision_or_sku_loads_the_requested_recipe() {
+    let h = harness(Machine::default()).await;
+    let t = transfer();
+    assert_eq!(apply(&t, &h).await.unwrap().outcome, Outcome::Success);
+    for offset in [4, 14] {
+        {
+            let mut machine = h.machine.lock().unwrap();
+            machine.regs[HANDSHAKE_BASE as usize + offset] ^= 1;
+            machine.writes.clear();
+        }
+        let report = apply(&t, &h).await.unwrap();
+        assert_eq!(report.outcome, Outcome::Success);
+        assert_eq!(report.handshake.act_sku, saved_recipe().summary.sku);
+        assert_eq!(report.handshake.act_rev, saved_recipe().summary.recipe_rev);
+        assert!(h.machine.lock().unwrap().writes.iter().any(|(fc, addr, values)| {
+            *fc == 6 && *addr == HANDSHAKE_BASE && values.as_slice() == &[1u16]
+        }));
+    }
+}
+
+#[tokio::test]
 async fn status_read_releases_lock_and_reports_an_overlapping_writer_as_busy() {
     let h = harness(Machine::default()).await;
     let t = transfer();

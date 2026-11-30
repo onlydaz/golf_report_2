@@ -6,14 +6,18 @@ use super::{
 use crate::db::DbPool;
 use crate::plc::{PlcHandle, PlcStatus};
 use crate::production::{Mode, Production, Selection, Snapshot};
-use tauri::State;
+use tauri::{Emitter, State};
+
+#[cfg(test)]
+#[path = "commands_tests.rs"]
+mod tests;
 
 #[tauri::command]
 pub async fn recipe_list(
     auth: State<'_, crate::auth::Auth>,
     db: State<'_, DbPool>,
 ) -> Result<Vec<RecipeSummary>, String> {
-    let _access = auth.require(&db, false).await?;
+    let _access = auth.require(&db, crate::auth::Role::Operator).await?;
     store::list(&db.get()?).await
 }
 
@@ -23,28 +27,47 @@ pub async fn recipe_get(
     db: State<'_, DbPool>,
     sku: String,
 ) -> Result<Recipe, String> {
-    let _access = auth.require(&db, false).await?;
+    let _access = auth.require(&db, crate::auth::Role::Operator).await?;
     store::get(&db.get()?, &sku).await
 }
 
 #[tauri::command]
+pub async fn recipe_create(
+    app: tauri::AppHandle,
+    auth: State<'_, crate::auth::Auth>,
+    db: State<'_, DbPool>,
+    lifecycle: State<'_, crate::shutdown::Shutdown>,
+    customer: String,
+    sku: String,
+) -> Result<RecipeSummary, String> {
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
+    let _operation = lifecycle.operation()?;
+    let summary = store::create(&db.get()?, &customer, &sku).await?;
+    let _ = app.emit("recipe://changed", ());
+    Ok(summary)
+}
+
+#[tauri::command]
 pub async fn recipe_save(
+    app: tauri::AppHandle,
     auth: State<'_, crate::auth::Auth>,
     db: State<'_, DbPool>,
     production: State<'_, Production>,
     lifecycle: State<'_, crate::shutdown::Shutdown>,
     recipe: SaveRecipe,
 ) -> Result<Recipe, String> {
-    let _access = auth.require(&db, true).await?;
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
     let _operation = lifecycle.operation()?;
     let _transition = production
         .transition
         .try_lock()
         .map_err(|_| "Đang nạp hoặc xác nhận công thức. Vui lòng chờ trước khi lưu.")?;
-    store::save(&db.get()?, recipe).await
+    let saved = store::save(&db.get()?, recipe).await?;
+    let _ = app.emit("recipe://changed", ());
+    Ok(saved)
 }
 
-/// Select production without writing recipe registers. Both roles share this boundary.
+/// Apply the saved recipe when needed, then commit the verified production selection.
 #[tauri::command]
 pub async fn production_confirm(
     app: tauri::AppHandle,
@@ -57,26 +80,19 @@ pub async fn production_confirm(
     customer: String,
     sku: String,
 ) -> Result<Snapshot, String> {
-    let _access = auth.require(&db, false).await?;
+    let _access = auth.require(&db, crate::auth::Role::Leader).await?;
     let _operation = lifecycle.operation()?;
     let _transition = production
         .transition
         .try_lock()
         .map_err(|_| "Đang xử lý SKU hoặc công thức. Vui lòng chờ.")?;
     transfer.ensure_shutdown_safe()?;
-    let recipe = store::get(&db.get()?, &sku).await?;
+    let pool = db.get()?;
+    let recipe = store::get(&pool, &sku).await?;
     if recipe.summary.customer != customer {
         return Err("Mã hàng không thuộc khách hàng đã chọn.".into());
     }
-    let mode = if recipe.summary.configured {
-        super::encode::encode(&recipe).map_err(|_| RECIPE_REQUIRED)?;
-        super::encode::check_result_capacity(&recipe).map_err(|_| RECIPE_REQUIRED)?;
-        Mode::Recipe {
-            revision: Some(recipe.summary.recipe_rev),
-        }
-    } else {
-        Mode::ExistingPlc
-    };
+    let mode = selection_mode(&recipe)?;
     let _pause = lifecycle.pause_collection().await?;
     let mut connection = plc.subscribe_status();
     if *connection.borrow_and_update() != PlcStatus::Connected {
@@ -84,17 +100,45 @@ pub async fn production_confirm(
     }
     let status = transfer.status(&plc).await;
     invalidate_unknown_production(&app, &production, &status);
-    verify_selection(&status, &recipe)?;
+    verify_handshake(&status)?;
     ensure_drained(&plc).await?;
     // Do not commit from a status read taken before the data/ACK checks.
     let status = transfer.status(&plc).await;
     invalidate_unknown_production(&app, &production, &status);
-    verify_selection(&status, &recipe)?;
+    verify_handshake(&status)?;
+    if recipe.summary.configured && !matches_recipe(&status, &recipe) {
+        let report = apply_and_confirm(
+            &app,
+            &production,
+            &plc,
+            &transfer,
+            &pool,
+            &connection,
+            &sku,
+            recipe.summary.recipe_rev,
+        )
+        .await
+        .map_err(|error| error.message)?;
+        // A completed transfer can still report a PLC rejection or an uncertain result.
+        if report.outcome != Outcome::Success {
+            return Err(report.message);
+        }
+        return Ok(production.get());
+    }
     production.confirm(&app, customer, sku, mode, &connection)?;
     Ok(production.get())
 }
 
-const RECIPE_REQUIRED: &str = "Vui lòng nạp công thức tại trang Công thức đo.";
+fn selection_mode(recipe: &Recipe) -> Result<Mode, String> {
+    if !recipe.summary.configured {
+        return Ok(Mode::ExistingPlc);
+    }
+    super::encode::encode(recipe)?;
+    super::encode::check_result_capacity(recipe)?;
+    Ok(Mode::Recipe {
+        revision: Some(recipe.summary.recipe_rev),
+    })
+}
 
 // A running production does not require Idle=1, but its confirmed parameters must remain known.
 fn matches_usage(status: &TransferStatus, selection: &Selection, mode: &Mode) -> bool {
@@ -139,12 +183,8 @@ fn handshake_ready(status: &TransferStatus) -> bool {
             .is_some_and(|h| h.pc_cmd == 0 && h.plc_ack == 0 && h.plc_idle == 1)
 }
 
-fn verify_selection(status: &TransferStatus, recipe: &Recipe) -> Result<(), String> {
-    if recipe.summary.configured {
-        if !matches_recipe(status, recipe) {
-            return Err(RECIPE_REQUIRED.into());
-        }
-    } else if !handshake_ready(status) {
+fn verify_handshake(status: &TransferStatus) -> Result<(), String> {
+    if !handshake_ready(status) {
         return Err("Máy chưa dừng hoặc chưa xác minh được handshake PLC.".into());
     }
     Ok(())
@@ -163,7 +203,7 @@ pub async fn recipe_apply(
     lifecycle: State<'_, crate::shutdown::Shutdown>,
 ) -> Result<TransferReport, TransferError> {
     let _access = auth
-        .require(&db, false)
+        .require(&db, crate::auth::Role::Leader)
         .await
         .map_err(TransferError::failed)?;
     let _operation = lifecycle.operation().map_err(TransferError::failed)?;
@@ -181,19 +221,25 @@ pub async fn recipe_apply(
         return Err(TransferError::failed("PLC chưa kết nối."));
     }
     ensure_drained(&plc).await.map_err(TransferError::failed)?;
-    let result = transfer
-        .apply(&plc, recipe_rev, store::get(&pool, &sku))
-        .await;
-    finish_production(
-        &app,
-        &production,
-        &plc,
-        &transfer,
-        &pool,
-        &connection,
-        result,
+    apply_and_confirm(
+        &app, &production, &plc, &transfer, &pool, &connection, &sku, recipe_rev,
     )
     .await
+}
+
+// Callers retain authorization, transition and collection-pause guards, and drain old results first.
+async fn apply_and_confirm(
+    app: &tauri::AppHandle,
+    production: &Production,
+    plc: &PlcHandle,
+    transfer: &RecipeTransfer,
+    pool: &sqlx::PgPool,
+    connection: &tokio::sync::watch::Receiver<PlcStatus>,
+    sku: &str,
+    recipe_rev: i32,
+) -> Result<TransferReport, TransferError> {
+    let result = transfer.apply(plc, recipe_rev, store::get(pool, sku)).await;
+    finish_production(app, production, plc, transfer, pool, connection, result).await
 }
 
 #[tauri::command]
@@ -206,7 +252,7 @@ pub async fn recipe_plc_status(
     plc: State<'_, PlcHandle>,
     transfer: State<'_, RecipeTransfer>,
 ) -> Result<TransferStatus, String> {
-    let _access = auth.require(&db, false).await?;
+    let _access = auth.require(&db, crate::auth::Role::Operator).await?;
     // Reuse the existing status request. No automatic apply/reconcile and no PLC writes.
     let Ok(_transition) = production.transition.try_lock() else {
         return Ok(transfer.status(&plc).await);
@@ -286,7 +332,7 @@ pub async fn recipe_reconcile(
     lifecycle: State<'_, crate::shutdown::Shutdown>,
 ) -> Result<TransferReport, TransferError> {
     let _access = auth
-        .require(&db, false)
+        .require(&db, crate::auth::Role::Leader)
         .await
         .map_err(TransferError::failed)?;
     let _operation = lifecycle.operation().map_err(TransferError::failed)?;

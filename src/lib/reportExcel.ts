@@ -107,7 +107,8 @@ export async function buildReportExcel(filter: StickFilter, onProgress: (count: 
   if (charts) {
     const page = book.addWorksheet("Biểu đồ", {
       views: [{ showGridLines: false }],
-      pageSetup: { paperSize: 8, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+      // Excel uses 8 for A3; ExcelJS's PaperSize declaration omits that value.
+      pageSetup: { paperSize: 8 as ExcelJS.PaperSize, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
     });
     page.columns = Array.from({ length: 16 }, () => ({ width: 10 }));
     page.properties.defaultRowHeight = 20;

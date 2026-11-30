@@ -4,20 +4,29 @@ export interface User {
   id: number;
   username: string;
   displayName: string;
-  role: "ADMIN" | "OPERATOR";
+  role: "ADMIN" | "LEADER";
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
-export const roleLabel = (role: User["role"]) => role === "ADMIN" ? "Quản trị viên" : "Người vận hành";
+export type Role = "OPERATOR" | "LEADER" | "ADMIN";
+export interface SessionState {
+  role: Role;
+  user: User | null;
+  sessionId: string | null;
+  reason: "idle" | "revoked" | null;
+}
+export const operatorSession: SessionState = { role: "OPERATOR", user: null, sessionId: null, reason: null };
+export const roleLabel = (role: Role) => role === "ADMIN" ? "Quản trị viên" : role === "LEADER" ? "Tổ trưởng" : "Người vận hành";
 
 export const authApi = {
-  me: () => invoke<User | null>("auth_me"),
-  login: (username: string, password: string) => invoke<User>("auth_login", { username, password }),
+  me: () => invoke<SessionState>("auth_me"),
+  activity: (sessionId: string) => invoke<void>("auth_activity", { sessionId }),
+  login: (username: string, password: string) => invoke<SessionState>("auth_login", { username, password }),
   logout: () => invoke<void>("auth_logout"),
   changePassword: (currentPassword: string, newPassword: string) =>
-    invoke<User>("auth_change_password", { currentPassword, newPassword }),
+    invoke<SessionState>("auth_change_password", { currentPassword, newPassword }),
 };
 
 export const usersApi = {

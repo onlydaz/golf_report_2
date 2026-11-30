@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 export type StationName = "butt" | "tip";
 export interface RecipePoint {
@@ -19,7 +20,7 @@ export interface RecipeStation {
 }
 export interface RecipeSummary {
   id: number;
-  customer: "TM" | "MCC";
+  customer: string;
   sku: string;
   recipeRev: number;
   updatedAt: string;
@@ -28,6 +29,29 @@ export interface RecipeSummary {
 export interface Recipe extends RecipeSummary {
   stations: Record<StationName, RecipeStation>;
 }
+
+export interface RecipeCatalog {
+  data?: RecipeSummary[];
+  loading: boolean;
+  error: string;
+}
+
+export const customerOptions = (recipes: RecipeSummary[]) =>
+  [...new Set(recipes.map(recipe => recipe.customer))].map(value => ({ value, label: value }));
+
+export const skuFilterOptions = (recipes: RecipeSummary[], measuredSkus: string[]) =>
+  [...new Set([...recipes.map(recipe => recipe.sku), ...measuredSkus])]
+    .sort((a, b) => a.localeCompare(b))
+    .map(value => ({ value, label: value || "Chưa gán SKU" }));
+
+export function copyRecipeStations(target: Recipe, source: Recipe): Recipe {
+  if (!source.configured || source.sku === target.sku) throw new Error("Vui lòng chọn SKU nguồn khác đã có công thức.");
+  return { ...target, stations: structuredClone(source.stations) };
+}
+
+export const skuValidationError = (sku: string): string | null =>
+  !sku.trim() || sku.length > 20 || /[^\x01-\x7f]/.test(sku)
+    ? "SKU phải có 1–20 ký tự ASCII, không chứa ký tự NUL." : null;
 
 export interface RecipeHandshake {
   pcCmd: number;
@@ -83,6 +107,8 @@ export function recipeApplyBlockReason(recipe: Recipe | undefined, dirty: boolea
 
 export const recipeApi = {
   list: () => invoke<RecipeSummary[]>("recipe_list"),
+  create: (customer: string, sku: string) => invoke<RecipeSummary>("recipe_create", { customer, sku }),
+  onChanged: (cb: () => void) => listen<null>("recipe://changed", cb),
   get: (sku: string) => invoke<Recipe>("recipe_get", { sku }),
   save: (recipe: Recipe) => invoke<Recipe>("recipe_save", {
     recipe: { sku: recipe.sku, recipeRev: recipe.recipeRev, stations: recipe.stations },
@@ -103,9 +129,8 @@ const integer = (value: number | null, min: number, max: number) =>
 /** UI feedback only; Rust repeats all validation before touching the database. */
 export function recipeErrors(recipe: Recipe): string[] {
   const errors: string[] = [];
-  if (!recipe.sku.trim() || recipe.sku.length > 20 || /[^\x01-\x7f]/.test(recipe.sku)) {
-    errors.push("SKU phải có 1–20 ký tự ASCII, không chứa ký tự NUL.");
-  }
+  const skuError = skuValidationError(recipe.sku);
+  if (skuError) errors.push(skuError);
   for (const name of ["butt", "tip"] as const) {
     const s = recipe.stations[name];
     const label = name.toUpperCase();

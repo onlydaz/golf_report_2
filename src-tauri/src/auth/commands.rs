@@ -1,6 +1,6 @@
 use super::{
-    Auth, Session, User, hash_password, normalize_username, repository, validate_name,
-    validate_password, verify_password,
+    Auth, Session, SessionState, User, hash_password, normalize_username, repository,
+    validate_name, validate_password, verify_password,
 };
 use crate::db::DbPool;
 use tauri::State;
@@ -11,7 +11,7 @@ pub async fn auth_login(
     db: State<'_, DbPool>,
     username: String,
     password: String,
-) -> Result<User, String> {
+) -> Result<SessionState, String> {
     let mut attempts = auth
         .attempts
         .try_lock()
@@ -23,7 +23,8 @@ pub async fn auth_login(
         .map_err(|_| "Đang xử lý thao tác. Vui lòng chờ.")?;
     let pool = db.get()?;
     if let Some(saved) = session.as_ref() {
-        if Auth::current(&pool, saved).await?.is_some() {
+        if !saved.expired(std::time::Instant::now()) && Auth::current(&pool, saved).await?.is_some()
+        {
             return Err("Vui lòng đăng xuất trước khi đăng nhập tài khoản khác.".into());
         }
         *session = None;
@@ -33,9 +34,7 @@ pub async fn auth_login(
         Ok(username) => username,
         Err(_) => {
             attempts.failed();
-            return Err(
-                "Tên đăng nhập hoặc mật khẩu không đúng.".into(),
-            );
+            return Err("Tên đăng nhập hoặc mật khẩu không đúng.".into());
         }
     };
     let row = repository::find_username(&pool, &username).await?;
@@ -53,20 +52,16 @@ pub async fn auth_login(
         .clone();
     let matches = verify_password(password, hash).await?;
     if let Some(row) = row.filter(|row| matches && row.user.is_active) {
-        let candidate = Session {
-            user_id: row.user.id,
-            password_hash: row.password_hash,
-        };
+        let candidate = Session::new(row.user.id, row.password_hash);
         // A lock/reset may have completed while Argon2 was running.
         let Some(current) = Auth::current(&pool, &candidate).await? else {
             attempts.failed();
-            return Err(
-                "Tên đăng nhập hoặc mật khẩu không đúng.".into(),
-            );
+            return Err("Tên đăng nhập hoặc mật khẩu không đúng.".into());
         };
+        let state = SessionState::authenticated(current.user, &candidate);
         *session = Some(candidate);
         *attempts = Default::default();
-        Ok(current.user)
+        Ok(state)
     } else {
         attempts.failed();
         Err("Tên đăng nhập hoặc mật khẩu không đúng.".into())
@@ -84,18 +79,17 @@ pub async fn auth_logout(auth: State<'_, Auth>) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn auth_me(auth: State<'_, Auth>, db: State<'_, DbPool>) -> Result<Option<User>, String> {
-    let mut session = auth.session.write().await;
-    let Some(saved) = session.as_ref() else {
-        return Ok(None);
-    };
-    match Auth::current(&db.get()?, saved).await? {
-        Some(row) => Ok(Some(row.user)),
-        None => {
-            *session = None;
-            Ok(None)
-        }
+pub async fn auth_me(auth: State<'_, Auth>, db: State<'_, DbPool>) -> Result<SessionState, String> {
+    auth.state(&db).await
+}
+
+#[tauri::command]
+pub async fn auth_activity(auth: State<'_, Auth>, session_id: String) -> Result<(), String> {
+    let session = auth.session.read().await;
+    if let Some(saved) = session.as_ref() {
+        saved.touch(&session_id, std::time::Instant::now());
     }
+    Ok(())
 }
 
 #[tauri::command]
@@ -104,7 +98,7 @@ pub async fn auth_change_password(
     db: State<'_, DbPool>,
     current_password: String,
     new_password: String,
-) -> Result<User, String> {
+) -> Result<SessionState, String> {
     let mut attempts = auth
         .attempts
         .try_lock()
@@ -115,6 +109,9 @@ pub async fn auth_change_password(
         .try_write()
         .map_err(|_| "Đang xử lý thao tác. Vui lòng chờ.")?;
     let saved = session.as_ref().ok_or("Vui lòng đăng nhập để tiếp tục.")?;
+    if saved.expired(std::time::Instant::now()) {
+        return Err("Phiên đăng nhập đã hết hạn.".into());
+    }
     let pool = db.get()?;
     let row = Auth::current(&pool, saved)
         .await?
@@ -129,17 +126,16 @@ pub async fn auth_change_password(
     }
     let hash = hash_password(new_password).await?;
     let user = repository::change_password(&pool, row.user.id, &row.password_hash, &hash).await?;
-    *session = Some(Session {
-        user_id: user.id,
-        password_hash: hash,
-    });
+    let saved = session.as_mut().unwrap();
+    saved.password_hash = hash;
+    let state = SessionState::authenticated(user, saved);
     *attempts = Default::default();
-    Ok(user)
+    Ok(state)
 }
 
 #[tauri::command]
 pub async fn users_list(auth: State<'_, Auth>, db: State<'_, DbPool>) -> Result<Vec<User>, String> {
-    let _access = auth.require(&db, true).await?;
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
     repository::list(&db.get()?).await
 }
 
@@ -151,7 +147,7 @@ pub async fn users_create(
     display_name: String,
     password: String,
 ) -> Result<(), String> {
-    let _access = auth.require(&db, true).await?;
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
     let username = normalize_username(&username)?;
     if username == "admin" {
         return Err("Tên đăng nhập đã tồn tại.".into());
@@ -169,7 +165,7 @@ pub async fn users_update(
     id: i64,
     display_name: String,
 ) -> Result<(), String> {
-    let _access = auth.require(&db, true).await?;
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
     repository::update_name(&db.get()?, id, validate_name(&display_name)?).await
 }
 
@@ -180,7 +176,7 @@ pub async fn users_reset_password(
     id: i64,
     password: String,
 ) -> Result<(), String> {
-    let _access = auth.require(&db, true).await?;
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
     validate_password(&password)?;
     let hash = hash_password(password).await?;
     repository::reset_password(&db.get()?, id, &hash).await
@@ -193,6 +189,6 @@ pub async fn users_set_active(
     id: i64,
     is_active: bool,
 ) -> Result<(), String> {
-    let _access = auth.require(&db, true).await?;
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
     repository::set_active(&db.get()?, id, is_active).await
 }

@@ -1,6 +1,6 @@
 use sqlx::{PgConnection, PgPool};
 
-use super::model::{Recipe, RecipeSummary, SaveRecipe, Station, Stations, validate_sku};
+use super::model::{Recipe, RecipeSummary, SaveRecipe, Station, Stations, validate_customer, validate_sku};
 
 fn db_error(e: impl std::fmt::Display) -> String {
     format!("Lỗi cơ sở dữ liệu công thức: {e}")
@@ -26,6 +26,41 @@ pub async fn list(pool: &PgPool) -> Result<Vec<RecipeSummary>, String> {
     .fetch_all(pool)
     .await
     .map_err(db_error)
+}
+
+pub async fn create(pool: &PgPool, customer: &str, sku: &str) -> Result<RecipeSummary, String> {
+    let customer = customer.trim();
+    let sku = sku.trim();
+    validate_customer(customer)?;
+    validate_sku(sku)?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
+    let summary = sqlx::query_as::<_, RecipeSummary>(
+        "INSERT INTO recipes (customer, sku) VALUES ($1, $2)
+         RETURNING id, customer, sku, recipe_rev, updated_at, recipe_rev > 0 AS configured",
+    )
+    .bind(customer)
+    .bind(sku)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|error| {
+        if error.as_database_error().is_some_and(|e| e.is_unique_violation()) {
+            "Mã hàng đã tồn tại. Vui lòng nhập SKU khác.".to_string()
+        } else {
+            db_error(error)
+        }
+    })?;
+    let points = serde_json::to_string(&Station::default().points).map_err(db_error)?;
+    sqlx::query(
+        "INSERT INTO recipe_stations (recipe_id, station, points)
+         SELECT $1, station, $2::jsonb FROM (VALUES ('BUTT'), ('TIP')) AS s(station)",
+    )
+    .bind(summary.id)
+    .bind(points)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(summary)
 }
 
 // The parent lock keeps metadata and both stations at the same revision.
@@ -261,5 +296,46 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(result_count, 0);
+        verify_catalog_creation(&pool).await;
+    }
+
+    async fn verify_catalog_creation(pool: &PgPool) {
+        let created = create(pool, " Khách hàng mới ", " New-001 ").await.unwrap();
+        assert_eq!(created.customer, "Khách hàng mới");
+        assert_eq!(created.sku, "New-001");
+        assert_eq!(created.recipe_rev, 0);
+        assert!(!created.configured);
+        assert_eq!(get(pool, "New-001").await.unwrap().stations, Stations::default());
+        assert!(create(pool, "Other customer", "New-001").await.unwrap_err().contains("đã tồn tại"));
+        assert!(create(pool, "Khách hàng mới", "new-001").await.is_ok());
+        assert!(create(pool, "Khách hàng mới", &"X".repeat(20)).await.is_ok());
+        for sku in ["".to_string(), " ".into(), "X".repeat(21), "Mã-hàng".into(), "NUL\0".into()] {
+            assert!(create(pool, "Khách hàng mới", &sku).await.is_err());
+        }
+        assert!(create(pool, " ", "EMPTY-CUSTOMER").await.is_err());
+        let (a, b) = tokio::join!(create(pool, "A", "CONCURRENT"), create(pool, "B", "CONCURRENT"));
+        assert_ne!(a.is_ok(), b.is_ok());
+
+        // Inserting TIP fails after the parent/BUTT inserts; the whole SKU must roll back.
+        sqlx::raw_sql("CREATE FUNCTION fail_new_tip() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN IF NEW.station = 'TIP' THEN RAISE EXCEPTION 'test rollback'; END IF; RETURN NEW; END $$;
+            CREATE TRIGGER fail_new_tip BEFORE INSERT ON recipe_stations FOR EACH ROW EXECUTE FUNCTION fail_new_tip();")
+            .execute(pool).await.unwrap();
+        assert!(create(pool, "Khách hàng mới", "ROLLBACK").await.is_err());
+        assert!(!list(pool).await.unwrap().iter().any(|row| row.sku == "ROLLBACK"));
+        sqlx::raw_sql("DROP TRIGGER fail_new_tip ON recipe_stations; DROP FUNCTION fail_new_tip();")
+            .execute(pool).await.unwrap();
+
+        let source = get(pool, "MH1253R").await.unwrap();
+        let copied = save(pool, SaveRecipe {
+            sku: created.sku.clone(), recipe_rev: created.recipe_rev, stations: source.stations.clone(),
+        }).await.unwrap();
+        assert_eq!(copied.summary.id, created.id);
+        assert_eq!(copied.summary.customer, created.customer);
+        assert_eq!(copied.summary.recipe_rev, 1);
+        assert_eq!(copied.stations, source.stations);
+        assert_eq!(get(pool, "MH1253R").await.unwrap().summary.recipe_rev, source.summary.recipe_rev);
+        let measurements: i64 = sqlx::query_scalar("SELECT count(*) FROM stick").fetch_one(pool).await.unwrap();
+        assert_eq!(measurements, 0);
     }
 }

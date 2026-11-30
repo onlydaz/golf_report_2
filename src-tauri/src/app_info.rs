@@ -18,6 +18,6 @@ pub struct AppInfo {
 
 #[tauri::command]
 pub async fn app_info(auth: State<'_, crate::auth::Auth>, db: State<'_, crate::db::DbPool>, info: State<'_, AppInfo>) -> Result<AppInfo, String> {
-    let _access = auth.require(&db, false).await?;
+    let _access = auth.require(&db, crate::auth::Role::Operator).await?;
     Ok(info.inner().clone())
 }

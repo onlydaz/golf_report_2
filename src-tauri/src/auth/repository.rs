@@ -60,9 +60,13 @@ pub(super) async fn find_id(pool: &PgPool, id: i64) -> Result<Option<UserRecord>
 }
 
 pub(super) async fn list(pool: &PgPool) -> Result<Vec<User>, String> {
-    sqlx::query_as("SELECT id, username, display_name, role, is_active, created_at, updated_at
-                    FROM users ORDER BY id")
-        .fetch_all(pool).await.map_err(db_error)
+    sqlx::query_as(
+        "SELECT id, username, display_name, role, is_active, created_at, updated_at
+                    FROM users ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db_error)
 }
 
 pub(super) async fn create(
@@ -71,7 +75,7 @@ pub(super) async fn create(
     name: &str,
     hash: &str,
 ) -> Result<(), String> {
-    sqlx::query("INSERT INTO users (username, display_name, password_hash, role) VALUES ($1, $2, $3, 'OPERATOR')")
+    sqlx::query("INSERT INTO users (username, display_name, password_hash, role) VALUES ($1, $2, $3, 'LEADER')")
         .bind(username).bind(name).bind(hash).execute(pool).await.map_err(db_error)?;
     Ok(())
 }
@@ -86,7 +90,7 @@ fn updated(rows: u64) -> Result<(), String> {
 
 pub(super) async fn update_name(pool: &PgPool, id: i64, name: &str) -> Result<(), String> {
     updated(
-        sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1 AND role = 'OPERATOR'")
+        sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1 AND role = 'LEADER'")
             .bind(id)
             .bind(name)
             .execute(pool)
@@ -97,13 +101,20 @@ pub(super) async fn update_name(pool: &PgPool, id: i64, name: &str) -> Result<()
 }
 
 pub(super) async fn reset_password(pool: &PgPool, id: i64, hash: &str) -> Result<(), String> {
-    updated(sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1 AND role = 'OPERATOR'")
-        .bind(id).bind(hash).execute(pool).await.map_err(db_error)?.rows_affected())
+    updated(
+        sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1 AND role = 'LEADER'")
+            .bind(id)
+            .bind(hash)
+            .execute(pool)
+            .await
+            .map_err(db_error)?
+            .rows_affected(),
+    )
 }
 
 pub(super) async fn set_active(pool: &PgPool, id: i64, active: bool) -> Result<(), String> {
     updated(
-        sqlx::query("UPDATE users SET is_active = $2 WHERE id = $1 AND role = 'OPERATOR'")
+        sqlx::query("UPDATE users SET is_active = $2 WHERE id = $1 AND role = 'LEADER'")
             .bind(id)
             .bind(active)
             .execute(pool)
@@ -119,9 +130,16 @@ pub(super) async fn change_password(
     previous: &str,
     hash: &str,
 ) -> Result<User, String> {
-    sqlx::query_as("UPDATE users SET password_hash = $3
+    sqlx::query_as(
+        "UPDATE users SET password_hash = $3
                     WHERE id = $1 AND password_hash = $2 AND is_active
-                    RETURNING id, username, display_name, role, is_active, created_at, updated_at")
-        .bind(id).bind(previous).bind(hash).fetch_optional(pool).await.map_err(db_error)?
-        .ok_or_else(|| "Tài khoản đã thay đổi. Vui lòng đăng nhập lại.".into())
+                    RETURNING id, username, display_name, role, is_active, created_at, updated_at",
+    )
+    .bind(id)
+    .bind(previous)
+    .bind(hash)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_error)?
+    .ok_or_else(|| "Tài khoản đã thay đổi. Vui lòng đăng nhập lại.".into())
 }
