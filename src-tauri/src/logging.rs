@@ -269,6 +269,7 @@ pub struct Filter {
     to: Option<DateTime<Utc>>,
     level: Option<String>,
     group: Option<String>,
+    groups: Option<Vec<String>>,
     search: Option<String>,
 }
 impl Filter {
@@ -284,6 +285,7 @@ impl Filter {
         self.from.is_none_or(|v| entry.at >= v) && self.to.is_none_or(|v| entry.at < v)
             && self.level.as_ref().is_none_or(|v| *v == entry.level)
             && self.group.as_ref().is_none_or(|v| *v == entry.group)
+            && self.groups.as_ref().is_none_or(|groups| groups.contains(&entry.group))
             && self.search.as_ref().is_none_or(|v| {
                 format!("{} {} {} {}", entry.message, entry.context.sku.as_deref().unwrap_or_default(),
                     entry.context.record_seq.map(|n| n.to_string()).unwrap_or_default(),

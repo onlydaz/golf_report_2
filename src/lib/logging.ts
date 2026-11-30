@@ -1,6 +1,14 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
-export const logGroups = ["Ứng dụng", "PLC", "Database", "Thu thập", "SKU", "Recipe", "Tài khoản", "Danh mục", "Frontend"];
+const logGroupMembers: Record<string, readonly string[]> = {
+  "Hệ thống": ["Ứng dụng", "Frontend"],
+  "PLC": ["PLC", "Thu thập"],
+  "Cơ sở dữ liệu": ["Database"],
+  "Sản xuất": ["SKU", "Recipe", "Danh mục"],
+  "Tài khoản": ["Tài khoản"],
+};
+export const logGroups = Object.keys(logGroupMembers);
+export const logGroupLabel = (group: string) => logGroups.find(label => logGroupMembers[label].includes(group)) ?? group;
 export type LogLevel = "INFO" | "WARN" | "ERROR";
 export interface LogFilter { from?: string; to?: string; level?: LogLevel; group?: string; search?: string }
 export interface LogEntry {
@@ -9,10 +17,14 @@ export interface LogEntry {
   detail?: string;
 }
 export interface LogPage { items: LogEntry[]; total: number; writeFailed: boolean; dropped: number }
+// Share the same expansion for listing and export; persisted groups remain unchanged.
+const toBackendFilter = ({ group, ...filter }: LogFilter) => ({
+  ...filter, groups: group ? logGroupMembers[group] ?? [group] : undefined,
+});
 export const logsApi = {
-  list: (filter: LogFilter, page: number) => invoke<LogPage>("logs_list", { filter, page }),
+  list: (filter: LogFilter, page: number) => invoke<LogPage>("logs_list", { filter: toBackendFilter(filter), page }),
   detail: (id: string) => invoke<LogEntry>("logs_detail", { id }),
-  export: (filter: LogFilter) => invoke<number | null>("logs_export", { filter }),
+  export: (filter: LogFilter) => invoke<number | null>("logs_export", { filter: toBackendFilter(filter) }),
   clear: () => invoke<void>("logs_clear"),
   openFolder: () => invoke<void>("logs_open_folder"),
 };

@@ -5,14 +5,14 @@ import dayjs, { type Dayjs } from "dayjs";
 import { useAuth } from "../app/AuthProvider";
 import { errorText } from "../lib/db";
 import { fmtDateTime } from "../lib/format";
-import { logGroups, logsApi, type LogEntry, type LogFilter, type LogLevel, type LogPage } from "../lib/logging";
+import { logGroups, logGroupLabel, logsApi, type LogEntry, type LogFilter, type LogLevel, type LogPage } from "../lib/logging";
 import "./SystemLogDrawer.css";
 
 export const OpenSystemLogs = createContext<(() => void) | null>(null);
 const columns: ColumnsType<LogEntry> = [
   { title: "Thời gian", dataIndex: "at", render: fmtDateTime, width: 175 },
   { title: "Mức độ", dataIndex: "level", width: 90, align: "center", render: (level: LogLevel) => <Tag color={level === "ERROR" ? "red" : level === "WARN" ? "gold" : "blue"}>{level}</Tag> },
-  { title: "Nhóm", dataIndex: "group", width: 110, align: "center" },
+  { title: "Nhóm", dataIndex: "group", width: 110, align: "center", render: logGroupLabel },
   { title: "Nội dung", render: (_, entry) => <>
     <div>{entry.message}</div>
     <small>{[
@@ -68,6 +68,15 @@ export default function SystemLogDrawer({ open, onClose }: { open: boolean; onCl
     setFilter({ from: range?.[0]?.toISOString(), to: range?.[1]?.toISOString(), level, group, search: search.trim() || undefined });
     setPage(1);
   };
+  const reset = () => {
+    const defaults = todayFilter();
+    setRange([dayjs(defaults.from), dayjs(defaults.to)]);
+    setLevel(undefined);
+    setGroup(undefined);
+    setSearch("");
+    setPage(1);
+    setFilter(defaults);
+  };
   const runAction = async (action: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true);
@@ -97,7 +106,7 @@ export default function SystemLogDrawer({ open, onClose }: { open: boolean; onCl
       <Input aria-label="Tìm nội dung nhật ký" placeholder="Tìm kiếm nhật ký..." maxLength={128} value={search} onChange={e => setSearch(e.target.value)} allowClear />
       <Space className="system-log-filter-actions">
         <Button htmlType="submit" type="primary" disabled={busy || loading}>Lọc</Button>
-        <Button loading={loading} disabled={busy || !!detailLoading} onClick={() => setRevision(v => v + 1)}>Làm mới</Button>
+        <Button loading={loading} disabled={busy || !!detailLoading} onClick={reset}>Làm mới</Button>
       </Space>
     </form>
     <Space wrap className="system-log-actions">
