@@ -93,6 +93,7 @@ pub async fn run_poller_with_shutdown<F, Fut>(
     let mut prev_ready: Option<i16> = None;
     // PC_ReadCount of a record already saved whose ack write failed.
     let mut pending_ack: Option<i32> = None;
+    let mut pending_log_record: Option<(i32, i32)> = None;
 
     loop {
         // A production boundary must also observe PLC clearing DataReady after ACK.
@@ -129,8 +130,12 @@ pub async fn run_poller_with_shutdown<F, Fut>(
         emit(PollEvent::ReadDiagnostics { elapsed_ms: read_started.elapsed().as_secs_f64() * 1000.0, failed: result.is_err() });
         let ctrl = match result {
             Ok(c) => c,
-            Err(PlcError::ActorStopped) => return,
+            Err(PlcError::ActorStopped) => {
+                crate::logging::collection_error("control_read_failed", &PlcError::ActorStopped, None);
+                return;
+            },
             Err(e) => {
+                crate::logging::collection_error("control_read_failed", &e, None);
                 emit(PollEvent::Error(e));
                 continue;
             }
@@ -142,9 +147,20 @@ pub async fn run_poller_with_shutdown<F, Fut>(
         // Retry only the ack; the record is already saved.
         if let Some(count) = pending_ack {
             match ack(&plc, count).await {
-                Ok(()) => pending_ack = None,
-                Err(PlcError::ActorStopped) => return,
-                Err(e) => emit(PollEvent::Error(e)),
+                Ok(()) => {
+                    pending_ack = None;
+                    crate::logging::Entry::new("INFO", "Thu thập", "ack_recovered", "Đã xác nhận ACK sau khi thử lại")
+                        .context(crate::logging::collection_context(pending_log_record)).send();
+                    pending_log_record = None;
+                },
+                Err(PlcError::ActorStopped) => {
+                    crate::logging::collection_error("ack_retry_failed", &PlcError::ActorStopped, pending_log_record);
+                    return;
+                },
+                Err(e) => {
+                    crate::logging::collection_error("ack_retry_failed", &e, pending_log_record);
+                    emit(PollEvent::Error(e));
+                },
             }
             prev_ready = Some(now);
             continue;
@@ -156,20 +172,30 @@ pub async fn run_poller_with_shutdown<F, Fut>(
             emit(PollEvent::ReadDiagnostics { elapsed_ms: read_started.elapsed().as_secs_f64() * 1000.0, failed: result.is_err() });
             match result {
                 Ok(r) => {
+                    let log_record = Some((r.record_seq, r.stick_no));
                     emit(PollEvent::Record(r.clone()));
                     save(r).await;
                     let count = read_count.wrapping_add(1);
                     match ack(&plc, count).await {
                         Ok(()) => {}
-                        Err(PlcError::ActorStopped) => return,
+                        Err(PlcError::ActorStopped) => {
+                            crate::logging::collection_error("ack_failed", &PlcError::ActorStopped, log_record);
+                            return;
+                        },
                         Err(e) => {
+                            crate::logging::collection_error("ack_failed", &e, log_record);
+                            pending_log_record = log_record;
                             pending_ack = Some(count);
                             emit(PollEvent::Error(e));
                         }
                     }
                 }
-                Err(PlcError::ActorStopped) => return,
+                Err(PlcError::ActorStopped) => {
+                    crate::logging::collection_error("record_read_failed", &PlcError::ActorStopped, None);
+                    return;
+                },
                 Err(e) => {
+                    crate::logging::collection_error("record_read_failed", &e, None);
                     // Keep prev_ready at 0 so the next tick retries the read.
                     emit(PollEvent::Error(e));
                     continue;

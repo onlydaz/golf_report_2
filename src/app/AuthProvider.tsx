@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { authApi, operatorSession, type SessionState, type User, type Role } from "../lib/auth";
 import { errorText } from "../lib/db";
+import { logLoadFailure } from "../lib/logging";
 
 interface AuthContextValue {
   user: User | null;
@@ -41,6 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             : "Phiên đăng nhập không còn hợp lệ. Đã trở về chế độ Người vận hành.");
         }
       } catch (e) {
+        if (active) logLoadFailure("auth", e);
         if (active && version === revision.current) {
           // Fail closed; the next refresh can recover a session after a DB outage.
           setSession(operatorSession); setError(errorText(e)); setReady(true);

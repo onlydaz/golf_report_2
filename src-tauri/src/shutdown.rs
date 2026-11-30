@@ -125,12 +125,16 @@ impl Shutdown {
 
 #[tauri::command]
 pub async fn app_shutdown(app: tauri::AppHandle, state: State<'_, Shutdown>) -> Result<(), String> {
-    state.begin_exit()?;
+    crate::logging::Entry::new("INFO", "Ứng dụng", "shutdown_requested", "Đã yêu cầu thoát ứng dụng").send();
+    state.begin_exit().inspect_err(|_| {
+        crate::logging::Entry::new("WARN", "Ứng dụng", "shutdown_blocked", "Chưa thể bắt đầu thoát an toàn").send();
+    })?;
     // No new recipe operation can start after begin_exit; pending is checked without PLC I/O.
     if let Err(e) = app
         .state::<crate::recipe::transfer::RecipeTransfer>()
         .ensure_shutdown_safe()
     {
+        crate::logging::Entry::new("WARN", "Ứng dụng", "shutdown_handshake_blocked", "Chưa thể thoát vì handshake công thức chưa hoàn tất").send();
         state.cancel();
         return Err(e);
     }

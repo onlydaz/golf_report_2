@@ -18,7 +18,7 @@ export interface SessionState {
   reason: "idle" | "revoked" | null;
 }
 export const operatorSession: SessionState = { role: "OPERATOR", user: null, sessionId: null, reason: null };
-export const roleLabel = (role: Role) => role === "ADMIN" ? "Quản trị viên" : role === "LEADER" ? "Tổ trưởng" : "Người vận hành";
+export const roleLabel = (role: Role) => role === "ADMIN" ? "Quản trị viên" : role === "LEADER" ? "Trưởng ca" : "Người vận hành";
 
 export const authApi = {
   me: () => invoke<SessionState>("auth_me"),

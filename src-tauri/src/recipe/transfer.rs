@@ -355,6 +355,7 @@ impl<'a> Link<'a> {
         if self.status.has_changed().unwrap_or(true)
             || *self.status.borrow() != PlcStatus::Connected
         {
+            crate::logging::Entry::new("WARN", "Recipe", "recipe_connection_changed", "Kết nối PLC thay đổi trong thao tác công thức").send();
             return Err(PlcError::Disconnected(
                 "Kết nối đã thay đổi trong thao tác công thức".into(),
             ));
@@ -369,10 +370,17 @@ impl<'a> Link<'a> {
                 .read_holding_registers(HANDSHAKE_BASE, HANDSHAKE_WORDS),
         )
         .await
-        .map_err(|_| "Hết thời gian chờ phản hồi handshake (3 giây).".to_string())?
+        .map_err(|_| {
+            crate::logging::Entry::new("ERROR", "Recipe", "handshake_read_timeout", "Hết thời gian đọc handshake công thức")
+                .detail("stage=read_handshake; timeout=3s").send();
+            "Hết thời gian chờ phản hồi handshake (3 giây).".to_string()
+        })?
         .map_err(|e| format!("Không đọc được handshake: {e}"))?;
         self.check().map_err(|e| e.to_string())?;
-        Handshake::decode(&words)
+        Handshake::decode(&words).inspect_err(|_| {
+            crate::logging::Entry::new("ERROR", "Recipe", "handshake_decode_failed", "Không giải mã được handshake công thức")
+                .detail(format!("word_count={}", words.len())).send();
+        })
     }
     async fn write_chunk(&self, addr: u16, words: Vec<u16>) -> Result<(), PlcError> {
         self.check()?;
@@ -395,18 +403,24 @@ async fn wait_terminal(link: &mut Link<'_>) -> Result<Handshake, String> {
     loop {
         let h = link.read(deadline).await?;
         if h.pc_cmd != 1 {
+            crate::logging::Entry::new("ERROR", "Recipe", "handshake_command_changed", "PC_Cmd thay đổi ngoài trình tự nạp")
+                .detail(format!("stage=wait_terminal; pc_cmd={}; plc_ack={}", h.pc_cmd, h.plc_ack)).send();
             return Err("PC_Cmd thay đổi ngoài trình tự đang nạp.".into());
         }
         if h.plc_ack == 1 || h.plc_ack >= 10 {
             return Ok(h);
         }
         if h.plc_ack != 0 {
+            crate::logging::Entry::new("ERROR", "Recipe", "handshake_ack_invalid", "PLC trả mã ACK công thức không được định nghĩa")
+                .detail(format!("stage=wait_terminal; plc_ack={}", h.plc_ack)).send();
             return Err(format!(
                 "PLC_Ack={} không được định nghĩa trong Excel.",
                 h.plc_ack
             ));
         }
         if Instant::now() >= deadline {
+            crate::logging::Entry::new("WARN", "Recipe", "handshake_terminal_timeout", "PLC chưa trả ACK kết thúc trong thời hạn")
+                .detail("stage=wait_terminal; timeout=3s").send();
             return Err("PLC chưa trả ACK kết thúc sau 3 giây.".into());
         }
         sleep(POLL_DELAY.min(deadline.saturating_duration_since(Instant::now()))).await;
@@ -418,12 +432,16 @@ async fn wait_zero(link: &mut Link<'_>) -> Result<Handshake, String> {
     loop {
         let h = link.read(deadline).await?;
         if h.pc_cmd != 0 {
+            crate::logging::Entry::new("ERROR", "Recipe", "handshake_reset_changed", "PC_Cmd chưa về 0 hoặc đã thay đổi ngoài thao tác")
+                .detail(format!("stage=wait_zero; pc_cmd={}; plc_ack={}", h.pc_cmd, h.plc_ack)).send();
             return Err("PC_Cmd chưa về 0 hoặc đã bị thay đổi ngoài thao tác này.".into());
         }
         if h.plc_ack == 0 {
             return Ok(h);
         }
         if Instant::now() >= deadline {
+            crate::logging::Entry::new("WARN", "Recipe", "handshake_reset_timeout", "PLC_Ack chưa về 0; handshake chưa hoàn tất")
+                .detail(format!("stage=wait_zero; plc_ack={}; timeout=3s", h.plc_ack)).send();
             return Err("PLC_Ack chưa về 0 sau 3 giây; handshake chưa hoàn tất.".into());
         }
         sleep(POLL_DELAY.min(deadline.saturating_duration_since(Instant::now()))).await;
@@ -438,6 +456,11 @@ async fn finish(
     // Workbook order: observe terminal ACK and compare ActSKU/ActRev BEFORE resetting PC_Cmd.
     let matched = expected.is_some_and(|e| ack.matches(e));
     let rejection = (ack.plc_ack >= 10).then(|| ack_message(ack.plc_ack));
+    if rejection.is_some() {
+        crate::logging::Entry::new("ERROR", "Recipe", "recipe_rejected", "PLC từ chối công thức")
+            .context(crate::logging::Context { sku: expected.map(|e| e.sku.clone()), ..Default::default() })
+            .detail(format!("stage=terminal_ack; plc_ack={}; act_rev={}", ack.plc_ack, ack.act_rev)).send();
+    }
     let evidence = rejection
         .clone()
         .unwrap_or_else(|| format!("Đã đọc ACK={}", ack.plc_ack));

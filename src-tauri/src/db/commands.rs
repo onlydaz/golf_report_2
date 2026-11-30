@@ -6,7 +6,8 @@ use super::query::{self, SkuSummary, StickDetail, StickFilter, StickPage, StickS
 use super::DbPool;
 
 fn msg(e: sqlx::Error) -> String {
-    eprintln!("db: query failed: {e}");
+    crate::logging::Entry::new("ERROR", "Database", "query_failed", "Truy vấn dữ liệu hoặc tạo báo cáo thất bại")
+        .detail(crate::logging::db_detail(&e)).send();
     format!("Lỗi truy vấn cơ sở dữ liệu: {e}")
 }
 

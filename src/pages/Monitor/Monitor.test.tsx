@@ -45,9 +45,9 @@ describe("monitor active SKU", () => {
     expect(render()).toContain('<strong class="monitor-sku">MH1287S</strong>');
   });
 
-  it("hides SKU changes for Operator", () => {
+  it("allows SKU changes for Operator", () => {
     const html = render();
-    expect(html).not.toContain("Đổi SKU");
+    expect(html).toContain("Đổi SKU");
   });
 
   it("keeps the selected SKU when PLC disconnects", () => {

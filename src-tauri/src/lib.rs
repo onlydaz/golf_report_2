@@ -6,6 +6,7 @@ mod plc;
 mod recipe;
 mod production;
 mod shutdown;
+mod logging;
 
 use tauri::{Emitter, Manager};
 use std::sync::{Arc, Mutex, atomic::Ordering};
@@ -22,6 +23,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .setup(|app| {
+            logging::start(app.path().app_log_dir().ok());
+            logging::Entry::new("INFO", "Ứng dụng", "app_started", "Ứng dụng đã khởi động")
+                .detail(format!("version={}", app.package_info().version)).send();
             if let Some(window) = app.get_webview_window("main") {
                 window.set_icon(tauri::include_image!("./icons/128x128.png"))?;
             }
@@ -49,8 +53,9 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 loop {
                     if let Ok(pool) = auth_app.state::<db::DbPool>().get() {
-                        if auth_app.state::<auth::Auth>().initialize(&pool).await.is_ok() {
-                            break;
+                        match auth_app.state::<auth::Auth>().initialize(&pool).await {
+                            Ok(()) => break,
+                            Err(_) => logging::Entry::new("ERROR", "Tài khoản", "auth_initialize_failed", "Không khởi tạo được xác thực tài khoản").send(),
                         }
                     }
                     tokio::time::sleep(std::time::Duration::from_secs(5)).await;
@@ -104,6 +109,7 @@ pub fn run() {
                             production.selection.as_ref().map(|s| s.sku.clone()).unwrap_or_default()
                         } else { String::new() };
                         *emit_sku.lock().unwrap() = Some((sku.clone(), production.session_id.clone()));
+                        logging::remember_record(logging::Context::record(&r, &sku, &production.session_id));
                         collection_lifecycle.begin_save();
                         // Preserve the PLC record, including raw ProductCode; publish selected SKU separately.
                         app_handle.emit("plc://record", serde_json::json!({ "record": r, "productCode": sku,
@@ -120,6 +126,7 @@ pub fn run() {
                 let lifecycle = save_lifecycle.clone();
                 async move {
                     let record_seq = record.record_seq;
+                    let log_context = logging::Context::record(&record, &product_code, &production_session);
                     let (done, rx) = tokio::sync::oneshot::channel();
                     // The writer emits db://saved / db://error for the save itself;
                     // only queue failures and timeouts are reported here.
@@ -134,6 +141,8 @@ pub fn run() {
                         },
                     };
                     if let Some(message) = message {
+                        logging::Entry::new("ERROR", "Database", "save_wait_failed", "Không xác nhận được lưu dữ liệu trước khi tiếp tục ACK")
+                            .context(log_context).detail(if message.starts_with("save queue:") { "save_queue_unavailable" } else { "save_timeout_5s; persistence_result_unknown" }).send();
                         let _ = app.emit("db://error", db::DbError { record_seq: Some(record_seq), message, production_session: Some(production_session) });
                     }
                 }
@@ -166,6 +175,7 @@ pub fn run() {
                                 result = tokio::time::timeout(std::time::Duration::from_secs(15), wait) => result.is_ok(),
                             };
                             if !ready {
+                                logging::Entry::new("WARN", "Ứng dụng", "shutdown_timeout", "Chưa hoàn tất chu kỳ dữ liệu để thoát an toàn").send();
                                 lifecycle.cancel();
                                 let _ = done.send(Err("Chưa thể thoát an toàn: còn dữ liệu chờ lưu/lưu lỗi hoặc PLC chưa kết thúc chu kỳ dữ liệu/ACK. Ứng dụng tiếp tục thu thập; hãy kiểm tra rồi thử lại.".into()));
                                 continue;
@@ -175,6 +185,8 @@ pub fn run() {
                                 let _ = tokio::time::timeout(std::time::Duration::from_secs(5), pool.close()).await;
                             }
                             lifecycle.approved.store(true, Ordering::SeqCst);
+                            logging::Entry::new("INFO", "Ứng dụng", "app_stopped", "Ứng dụng kết thúc sau khi hoàn tất thoát an toàn").send();
+                            logging::flush().await;
                             let _ = done.send(Ok(()));
                             exit_app.exit(0);
                             return;
@@ -193,6 +205,12 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            logging::logs_list,
+            logging::logs_detail,
+            logging::logs_export,
+            logging::logs_open_folder,
+            logging::logs_clear,
+            logging::logs_frontend_event,
             auth::commands::auth_login,
             auth::commands::auth_logout,
             auth::commands::auth_me,

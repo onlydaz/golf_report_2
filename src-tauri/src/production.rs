@@ -73,6 +73,9 @@ impl Production {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.to_string()),
         };
+        if result.is_err() {
+            crate::logging::Entry::new("ERROR", "SKU", "production_load_failed", "Không đọc được SKU sản xuất đã lưu").send();
+        }
         let (selection, mode, error) = match result {
             Ok(s) => {
                 let error = s.as_ref().map(|_| UNCONFIRMED.to_string());
@@ -148,7 +151,10 @@ impl Production {
             std::fs::rename(tmp, &self.path)?;
             Ok(())
         };
-        persist().map_err(|e| format!("Không lưu được SKU sản xuất: {e}"))?;
+        persist().inspect_err(|_| {
+            crate::logging::Entry::new("ERROR", "SKU", "production_persist_failed", "Không lưu được lựa chọn SKU sản xuất")
+                .context(crate::logging::Context { sku: Some(selection.sku.clone()), ..Default::default() }).send();
+        }).map_err(|e| format!("Không lưu được SKU sản xuất: {e}"))?;
         let sku_changed =
             state.selection.as_ref().map(|s| s.sku.as_str()) != Some(selection.sku.as_str());
         state.selection = Some(selection);
@@ -193,6 +199,8 @@ impl Production {
             if state.error.is_some() {
                 return;
             }
+            crate::logging::Entry::new("WARN", "SKU", "production_uncertain", "SKU sản xuất cần được xác nhận lại sau thay đổi trạng thái PLC")
+                .context(crate::logging::Context { sku: state.selection.as_ref().map(|s| s.sku.clone()), production_session: Some(state.session_id.clone()), ..Default::default() }).send();
             state.error = Some(UNCONFIRMED.into());
             state.revision += 1;
             state.clone()

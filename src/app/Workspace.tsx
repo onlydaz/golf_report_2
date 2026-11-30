@@ -34,7 +34,7 @@ export default function Workspace() {
         <Route path="/monitor" element={<Monitor />} />
         <Route path="/history" element={<History />} />
         <Route path="/reports" element={<Reports />} />
-        <Route path="/plc" element={<PlcConnection />} />
+        <Route path="/plc" element={role !== "OPERATOR" ? <PlcConnection /> : <Navigate to="/monitor" replace />} />
         <Route path="/recipe" element={role !== "OPERATOR" ? <Recipe key={user?.id} /> : <Navigate to="/monitor" replace />} />
         <Route path="/users" element={user?.role === "ADMIN" ? <Users /> : <Navigate to="/monitor" replace />} />
         <Route path="/measurements/:id" element={null} />

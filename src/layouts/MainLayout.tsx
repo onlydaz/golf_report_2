@@ -1,16 +1,19 @@
 import { useEffect, useState } from "react";
 import { Alert, Avatar, Dropdown, Layout, Menu, message } from "antd";
-import { LockOutlined, LogoutOutlined, UpOutlined, UserOutlined } from "@ant-design/icons";
+import { LockOutlined, LogoutOutlined, UpOutlined, UserOutlined, TeamOutlined, SafetyCertificateOutlined } from "@ant-design/icons";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { useLive, useLiveRecipe } from "../app/LiveProvider";
 import { useAuth } from "../app/AuthProvider";
 import { roleLabel } from "../lib/auth";
 import { errorText } from "../lib/db";
 import ChangePasswordModal from "../components/ChangePasswordModal";
+import SystemLogDrawer, { OpenSystemLogs } from "../components/SystemLogDrawer";
 import Login from "../pages/Login/Login";
 import type { MeasurementNavigation } from "../lib/useOpenStick";
 import logo from "../assets/logo-new-ocean.png";
 import "./MainLayout.css";
+
+const roleIcons = { OPERATOR: <UserOutlined />, LEADER: <TeamOutlined />, ADMIN: <SafetyCertificateOutlined /> };
 
 const items = [
   { key: "/monitor", icon: <span className="sidebar-number">1</span>, label: "Giám sát" },
@@ -39,6 +42,7 @@ function DatabaseBanner() {
 export default function MainLayout() {
   const { user, role, notice, error, logout } = useAuth();
   const [loggingIn, setLoggingIn] = useState(false);
+  const [logsOpen, setLogsOpen] = useState(false);
   const { applying } = useLiveRecipe();
   const [changingPassword, setChangingPassword] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -52,7 +56,7 @@ export default function MainLayout() {
     catch (e) { messages.error(errorText(e)); }
     finally { setLoggingOut(false); }
   };
-  const menuItems = items.filter(item => item.key !== "/recipe" || role !== "OPERATOR");
+  const menuItems = items.filter(item => role !== "OPERATOR" || (item.key !== "/plc" && item.key !== "/recipe"));
   if (role === "ADMIN") menuItems.push(
     { key: "/users", icon: <span className="sidebar-number">6</span>, label: "Quản lý tài khoản" },
   );
@@ -62,6 +66,7 @@ export default function MainLayout() {
     ? (state as MeasurementNavigation | null)?.background?.pathname ?? "/history"
     : pathname;
   return (
+    <OpenSystemLogs.Provider value={() => setLogsOpen(true)}>
     <Layout className="app-layout">
       {holder}
       <Layout.Sider width={220} className="main-sider">
@@ -89,7 +94,7 @@ export default function MainLayout() {
             },
           }}>
             <button type="button" className="sidebar-account-trigger" disabled={accountBusy} aria-label="Mở menu tài khoản" aria-haspopup="menu">
-              <Avatar size={40} icon={<UserOutlined />} />
+              <Avatar size={40} icon={roleIcons[role]} />
               <span className="sidebar-account-details">
                 <strong title={user?.username}>{user?.username ?? roleLabel(role)}</strong>
                 {user && <span>{roleLabel(role)}</span>}
@@ -108,6 +113,8 @@ export default function MainLayout() {
       </Layout>
       {changingPassword && user && <ChangePasswordModal key={user.id} onClose={() => setChangingPassword(false)} />}
       {loggingIn && <Login onClose={() => setLoggingIn(false)} />}
+      <SystemLogDrawer open={logsOpen} onClose={() => setLogsOpen(false)} />
     </Layout>
+    </OpenSystemLogs.Provider>
   );
 }

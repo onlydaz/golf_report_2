@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Card, Empty, InputNumber, Modal, Popconfirm, Select, Space, Spin, Table, Tabs, Tag, message } from "antd";
 import { CopyOutlined, SettingOutlined } from "@ant-design/icons";
 import { useBlocker } from "react-router";
@@ -8,6 +8,7 @@ import ProductionConfirmation from "../../components/ProductionConfirmation";
 import { useLive, useLiveRecipe, useProduction } from "../../app/LiveProvider";
 import { useAuth } from "../../app/AuthProvider";
 import { errorText } from "../../lib/db";
+import { logLoadFailure } from "../../lib/logging";
 import { customerOptions, recipeApi, recipeErrors, recipeApplyBlockReason, transferFailure } from "../../lib/recipe";
 import type { Recipe as RecipeData, RecipePoint, RecipeStation, StationName, RecipeTransferReport } from "../../lib/recipe";
 import { CatalogModal, CopyRecipeModal } from "./RecipeModals";
@@ -67,51 +68,10 @@ function StationEditor({ name, station, disabled, onChange }: {
   </div>;
 }
 
-const recipeValue = (value: number | null) => value == null ? "—"
-  : value.toLocaleString("vi-VN", { maximumSignificantDigits: 21 });
-
-function StationDetails({ name, station }: { name: StationName; station: RecipeStation }) {
-  const points = station.enabled === 1 ? station.points.slice(0, Math.max(0, station.numPoints ?? 0)) : [];
-  return <section className="recipe-station-details" aria-label={`Trạm ${name.toUpperCase()}`}>
-    <h3>Trạm {name.toUpperCase()}</h3>
-    <dl className="recipe-readonly-settings">
-      <div><dt>Sử dụng trạm</dt><dd>{station.enabled === 1 ? "Sử dụng" : station.enabled === 0 ? "Bỏ qua trạm" : "Chưa thiết lập"}</dd></div>
-      {commonFields.map(field => <div key={field.key}><dt>{field.title}</dt><dd>{recipeValue(station[field.key])}</dd></div>)}
-    </dl>
-    {points.length > 0 ? <Table className="recipe-points" size="small" pagination={false} scroll={{ x: 960 }}
-      dataSource={points.map((point, index) => ({ ...point, index }))} rowKey="index" columns={[
-        { title: "Điểm đo", key: "point", align: "center", width: 90, render: (_, row) => `P${row.index + 1}` },
-        ...pointFields.map(field => ({ title: field.title, key: field.key, align: "center" as const,
-          render: (_: unknown, row: RecipePoint) => recipeValue(row[field.key]),
-        })),
-      ]} /> : <p className="recipe-help">Không có điểm đo được sử dụng.</p>}
-  </section>;
-}
-
-function OperatorRecipe({ recipe, loading, applyButton }: { recipe?: RecipeData; loading: boolean; applyButton: ReactNode }) {
-  const [showDetails, setShowDetails] = useState(false);
-  return <Card className="section-card" title={`Công thức đo · ${recipe?.sku ?? "—"}`}
-    extra={recipe && <Space wrap>
-      <Tag color={recipe.configured ? "green" : "gold"}>{recipe.configured ? "Đã thiết lập" : "Chưa thiết lập"}</Tag>
-      {recipe.configured && <Tag>Phiên bản đã lưu: {recipe.recipeRev}</Tag>}
-    </Space>}>
-    {!recipe ? <Empty description={loading ? "Đang tải công thức…" : "Chọn mã hàng để xem công thức đo"} />
-      : !recipe.configured && <Alert type="info" showIcon title="Chưa thiết lập công thức. Vui lòng liên hệ quản trị viên." />}
-    <div className="recipe-operator-actions">
-      <Button disabled={!recipe} aria-expanded={showDetails} aria-controls="recipe-operator-details"
-        onClick={() => setShowDetails(value => !value)}>{showDetails ? "Ẩn chi tiết công thức" : "Xem chi tiết công thức"}</Button>
-      {applyButton}
-    </div>
-    {showDetails && recipe && <div id="recipe-operator-details" className="recipe-operator-details">
-      {(["butt", "tip"] as const).map(name => <StationDetails key={name} name={name} station={recipe.stations[name]} />)}
-    </div>}
-  </Card>;
-}
-
 export default function Recipe() {
-  const { user, role } = useAuth();
-  const canEdit = user?.role === "ADMIN";
-  const canOperate = role !== "OPERATOR";
+  const { role } = useAuth();
+  const canEdit = role === "LEADER" || role === "ADMIN";
+  const canManageCatalog = role === "ADMIN";
   const { dbStatus, plcStatus, catalog } = useLive();
   const production = useProduction();
   const [messages, messageHolder] = message.useMessage();
@@ -163,7 +123,7 @@ export default function Recipe() {
   }, []);
 
   const runTransfer = async (reconcile = false) => {
-    if (!canOperate || transferInFlight.current || busy || (!reconcile && (applyBlocked || !saved))) return;
+    if (!canEdit || transferInFlight.current || busy || (!reconcile && (applyBlocked || !saved))) return;
     transferInFlight.current = true;
     setApplying(true); setTransferNotice(undefined);
     try {
@@ -200,7 +160,7 @@ export default function Recipe() {
     recipeApi.get(sku).then(value => {
       if (!active) return;
       setSaved(value); setDraft(value);
-    }).catch(e => { if (active) setLoadError(errorText(e)); })
+    }).catch(e => { if (active) { logLoadFailure("recipe", e); setLoadError(errorText(e)); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [sku, dbStatus.connected]);
@@ -231,7 +191,7 @@ export default function Recipe() {
     children: <StationEditor name={name} station={draft.stations[name]} disabled={!canEdit || busy || !!loadError}
       onChange={station => { if (canEdit) setDraft(current => current && ({ ...current, stations: { ...current.stations, [name]: station } })); }} />,
   }))} />;
-  const applyButton = canOperate && <Popconfirm title={`Nạp hoặc xác nhận sử dụng ${saved?.sku ?? ""} · phiên bản ${saved?.recipeRev ?? ""}?`}
+  const applyButton = canEdit && <Popconfirm title={`Nạp hoặc xác nhận sử dụng ${saved?.sku ?? ""} · phiên bản ${saved?.recipeRev ?? ""}?`}
     description="Dùng bản đã lưu. Nếu PLC đã áp dụng đúng công thức, hệ thống chỉ xác nhận sử dụng, không ghi lại."
     okText="Xác nhận" cancelText="Hủy" disabled={!!applyBlocked} onConfirm={() => runTransfer()}>
     <Button loading={applying} disabled={!!applyBlocked} title={applyBlocked ?? undefined}>Nạp xuống PLC</Button>
@@ -243,7 +203,7 @@ export default function Recipe() {
     <Card className="section-card" title="Lựa chọn mã hàng" extra={canEdit && <Space wrap>
       {draft && saved && !loadError && <Button icon={<CopyOutlined />} disabled={busy || !dbStatus.connected}
         onClick={() => setCopyOpen(true)}>Sao chép công thức</Button>}
-      <Button icon={<SettingOutlined />} disabled={busy || !dbStatus.connected} onClick={() => setCatalogOpen(true)}>Quản lý mã hàng</Button>
+      {canManageCatalog && <Button icon={<SettingOutlined />} disabled={busy || !dbStatus.connected} onClick={() => setCatalogOpen(true)}>Quản lý mã hàng</Button>}
     </Space>}>
       <div className="recipe-selection">
         <label className="filter-field"><span>Khách hàng</span>
@@ -283,7 +243,7 @@ export default function Recipe() {
       {canEdit && plcRecipe?.commissioned && <p className="recipe-help">Xác nhận kỹ thuật: {plcRecipe.confirmationReference}
         {!plcRecipe.blockedReason && <> · Tối đa {plcRecipe.maxWriteWords} WORD/lệnh ghi.</>}</p>}
       {applyBlocked && applyBlocked !== "PLC chưa kết nối." && <Alert className="recipe-plc-condition" type="info" showIcon title={applyBlocked} />}
-      {canOperate && (plcRecipe?.needsReconcile || transferNotice?.outcome === "unknown") && <Popconfirm
+      {canEdit && (plcRecipe?.needsReconcile || transferNotice?.outcome === "unknown") && <Popconfirm
         title="Kiểm tra và hoàn tất handshake còn dang dở?" description="Đọc lại PLC; có thể ghi PC_Cmd=0 khi đã có ACK kết thúc và chờ PLC_Ack về 0. Không gửi lại công thức."
         okText="Kiểm tra và hoàn tất" cancelText="Hủy" onConfirm={() => runTransfer(true)}
         disabled={busy || !plcConnected || !plcRecipe?.commissioned || plcRecipe.busy}>
@@ -296,9 +256,9 @@ export default function Recipe() {
     {showValidation && errors.length > 0 && <Alert type="error" showIcon title="Thông số chưa hợp lệ"
       description={<ul className="recipe-errors">{errors.map((error, i) => <li key={i}>{error}</li>)}</ul>} />}
     <Spin spinning={loading}>
-      {canEdit ? <Card className="section-card">
+      <Card className="section-card">
         {stationTabs || <Empty description={loading ? "Đang tải công thức…" : "Chọn mã hàng để thiết lập công thức đo"} />}
-      </Card> : <OperatorRecipe key={saved?.sku ?? "empty"} recipe={saved} loading={loading} applyButton={applyButton} />}
+      </Card>
     </Spin>
     {canEdit && <div className="recipe-actions">
       <span>Thông số được lưu theo mã hàng và áp dụng chung cho hai trạm.</span>
@@ -309,7 +269,7 @@ export default function Recipe() {
       disabled={loading || saving || applying || !dbStatus.connected} onBusyChange={setCopying}
       onCopy={next => { setDraft(next); setSaveError(""); setShowValidation(false); setTransferNotice(undefined); }}
       onClose={() => setCopyOpen(false)} />}
-    {canEdit && catalogOpen && <CatalogModal disabled={busy || !dbStatus.connected} onClose={() => setCatalogOpen(false)} />}
+    {canManageCatalog && catalogOpen && <CatalogModal disabled={busy || !dbStatus.connected} onClose={() => setCatalogOpen(false)} />}
     <Modal open={blocker.state === "blocked"} title={writing ? "Đang xử lý công thức" : "Công thức có thay đổi chưa lưu"}
       okText="Bỏ thay đổi và rời trang" cancelText="Ở lại trang" okButtonProps={{ disabled: writing }}
       onOk={() => { if (blocker.state === "blocked" && !writing) blocker.proceed(); }}

@@ -3,7 +3,6 @@ import { Alert, Button, Card, Empty, Modal, Select, Spin, Table, Tag, message } 
 import { SwapOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { useNavigate } from "react-router";
-import { useAuth } from "../../app/AuthProvider";
 import { useControl, useLive, useLiveRecipe, useProduction, type SaveState } from "../../app/LiveProvider";
 import BendChart from "../../components/BendChart";
 import PageHeader from "../../components/PageHeader";
@@ -28,13 +27,10 @@ function count(v: number | undefined, loading: boolean) {
 }
 
 export function ProductionSkuCard() {
-  const { role } = useAuth();
-  const canOperate = role !== "OPERATOR";
   const { snapshot } = useProduction();
   const { applying, setApplying } = useLiveRecipe();
   const { dbStatus, plcStatus, catalog } = useLive();
   const [open, setOpen] = useState(false);
-  useEffect(() => { if (!canOperate) setOpen(false); }, [canOperate]);
   const [customer, setCustomer] = useState<ProductionSelection["customer"]>();
   const [sku, setSku] = useState<string>();
   const [confirming, setConfirming] = useState(false);
@@ -49,7 +45,7 @@ export function ProductionSkuCard() {
     setError(""); setOpen(true);
   };
   const confirm = async () => {
-    if (!canOperate || !selected || applying || inFlight.current) return;
+    if (!selected || applying || inFlight.current) return;
     inFlight.current = true; setConfirming(true); setApplying(true); setError("");
     try {
       await productionApi.confirm({ customer: selected.customer, sku: selected.sku });
@@ -66,7 +62,7 @@ export function ProductionSkuCard() {
       <strong className="monitor-sku">{snapshot?.selection?.sku ?? "0"}</strong>
       <div className="monitor-sku-actions">
         <small>Khách hàng: {snapshot?.selection?.customer ?? "—"}</small>
-        {canOperate && <Button size="small" icon={<SwapOutlined />} disabled={applying} onClick={showSelection}>Đổi SKU</Button>}
+        <Button size="small" icon={<SwapOutlined />} disabled={applying} onClick={showSelection}>Đổi SKU</Button>
       </div>
     </Card>
     <Modal centered open={open} title="Lựa chọn mã hàng" okText="Xác nhận SKU" cancelText="Hủy"

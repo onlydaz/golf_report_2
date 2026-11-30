@@ -60,13 +60,26 @@ async fn ensure_database(cfg: &DbConfig) -> Result<(), sqlx::Error> {
 
 /// Create the database if missing, open a pool and run the migrations.
 pub async fn connect(cfg: &DbConfig) -> Result<PgPool, sqlx::Error> {
-    ensure_database(cfg).await?;
+    ensure_database(cfg).await.inspect_err(|e| {
+        crate::logging::Entry::new("ERROR", "Database", "database_prepare_failed", "Không kết nối hoặc chuẩn bị được cơ sở dữ liệu")
+            .detail(crate::logging::db_detail(e)).send();
+    })?;
     let pool = PgPoolOptions::new()
         .max_connections(cfg.max_connections)
         .acquire_timeout(Duration::from_secs(5))
         .connect_with(options(cfg, &cfg.dbname))
-        .await?;
-    sqlx::migrate!("./migrations").run(&pool).await?;
+        .await.inspect_err(|e| {
+            crate::logging::Entry::new("ERROR", "Database", "database_pool_failed", "Không mở được kết nối cơ sở dữ liệu")
+                .detail(crate::logging::db_detail(e)).send();
+        })?;
+    sqlx::migrate!("./migrations").run(&pool).await.inspect_err(|e| {
+        let detail = match e {
+            sqlx::migrate::MigrateError::Execute(error) | sqlx::migrate::MigrateError::ExecuteMigration(error, _) => crate::logging::db_detail(error),
+            _ => "migration_configuration_error".to_owned(),
+        };
+        crate::logging::Entry::new("ERROR", "Database", "database_migration_failed", "Không cập nhật được cấu trúc cơ sở dữ liệu").detail(detail).send();
+    })?;
+    crate::logging::Entry::new("INFO", "Database", "database_connected", "Đã kết nối và hoàn tất khởi tạo cơ sở dữ liệu").send();
     Ok(pool)
 }
 
@@ -155,7 +168,6 @@ pub fn spawn_writer(
             match connect(&cfg).await {
                 Ok(pool) => break pool,
                 Err(e) => {
-                    eprintln!("db: connect failed: {e}");
                     status.set(&app, DbStatus { connected: false, error: Some(e.to_string()) });
                     tokio::time::sleep(RECONNECT_DELAY).await;
                 }
@@ -167,6 +179,11 @@ pub fn spawn_writer(
         while let Some(SaveRequest { record: r, product_code, production_session, done }) = rx.recv().await {
             let result = match store::save_session_record(&pool, &r, &product_code, Some(&production_session)).await {
                 Ok(id) => {
+                    if done.is_closed() {
+                        crate::logging::Entry::new("INFO", "Database", "record_saved_after_wait", "Bản ghi đã lưu thành công sau khi bên chờ kết quả kết thúc")
+                            .context(crate::logging::Context::record(&r, &product_code, &production_session))
+                            .detail(format!("database_id={id}")).send();
+                    }
                     let _ = app.emit(
                         "db://saved",
                         Saved { id, record_seq: r.record_seq, stick_no: r.stick_no, production_session: Some(production_session.clone()) },
@@ -174,7 +191,9 @@ pub fn spawn_writer(
                     Ok(id)
                 }
                 Err(e) => {
-                    eprintln!("db: save record_seq {} failed: {e}", r.record_seq);
+                    crate::logging::Entry::new("ERROR", "Database", "record_save_failed", "Lưu bản ghi thu thập thất bại")
+                        .context(crate::logging::Context::record(&r, &product_code, &production_session))
+                        .detail(crate::logging::db_detail(&e)).send();
                     let _ = app.emit(
                         "db://error",
                         DbError { record_seq: Some(r.record_seq), message: e.to_string(), production_session: Some(production_session.clone()) },

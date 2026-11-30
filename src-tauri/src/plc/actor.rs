@@ -71,6 +71,8 @@ async fn run(
             return; // all handles dropped
         };
         backoff = cfg.reconnect_min;
+        // Log the actual transition here; transient retries stay in live diagnostics.
+        crate::logging::Entry::new("INFO", "PLC", "plc_connected", "Kết nối PLC thành công").send();
         status.send_replace(PlcStatus::Connected);
 
         // ---- Connected: process requests one by one.
@@ -84,9 +86,11 @@ async fn run(
                     let _ = req.reply.send(Ok(value));
                 }
                 Err(ExecError::Exception(err)) => {
+                    log_request_error(&req.op, &err);
                     let _ = req.reply.send(Err(err));
                 }
                 Err(ExecError::Disconnect(reason)) => {
+                    log_request_error(&req.op, &PlcError::Disconnected(reason.clone()));
                     let _ = req.reply.send(Err(PlcError::Disconnected(reason.clone())));
                     break reason;
                 }
@@ -98,6 +102,7 @@ async fn run(
         while let Ok(req) = rx.try_recv() {
             let _ = req.reply.send(Err(PlcError::Disconnected(reason.clone())));
         }
+        crate::logging::Entry::new("WARN", "PLC", "plc_disconnected", "Mất kết nối PLC").send();
         status.send_replace(PlcStatus::Disconnected { reason });
     }
 }
@@ -145,11 +150,29 @@ async fn connect(
         match result {
             Ok(ctx) => return Some(ctx),
             Err(reason) => {
+                crate::logging::Entry::new("WARN", "PLC", "plc_connect_failed", "Kết nối PLC thất bại; sẽ thử lại")
+                    .detail(if reason == "connect timeout" { "connect_timeout" } else { "connect_error" }).send();
                 status.send_replace(PlcStatus::Disconnected { reason });
                 backoff = (backoff * 2).clamp(cfg.reconnect_min, cfg.reconnect_max);
             }
         }
     }
+}
+
+fn log_request_error(op: &PlcOp, error: &PlcError) {
+    let addr = match op {
+        PlcOp::ReadCoils { addr, .. } | PlcOp::ReadDiscreteInputs { addr, .. }
+        | PlcOp::ReadHoldingRegisters { addr, .. } | PlcOp::ReadInputRegisters { addr, .. }
+        | PlcOp::WriteSingleCoil { addr, .. } | PlcOp::WriteSingleRegister { addr, .. }
+        | PlcOp::WriteMultipleCoils { addr, .. } | PlcOp::WriteMultipleRegisters { addr, .. } => *addr,
+    };
+    let reading = matches!(op, PlcOp::ReadCoils { .. } | PlcOp::ReadDiscreteInputs { .. }
+        | PlcOp::ReadHoldingRegisters { .. } | PlcOp::ReadInputRegisters { .. });
+    let timeout = matches!(error, PlcError::Disconnected(reason) if reason == "request timeout");
+    let code = match error { PlcError::Exception { code, .. } => Some(*code), _ => None };
+    crate::logging::Entry::new("ERROR", "PLC", if reading { "plc_read_failed" } else { "plc_write_failed" },
+        if reading { "Đọc PLC thất bại" } else { "Ghi PLC thất bại" })
+        .detail(format!("address={addr}; kind={}; exception={code:?}; timeout={timeout}", error.kind())).send();
 }
 
 async fn execute(ctx: &mut Context, op: &PlcOp, req_timeout: Duration) -> Result<PlcValue, ExecError> {

@@ -12,6 +12,7 @@ import { ResultTag } from "../../components/Result";
 import { db, errorText, type PointSummary, type StickFilter, type StickRow } from "../../lib/db";
 import { PLC_LOAD_SOURCE, fmtDateTime, fmtInt, fmtKg, fmtNum, fmtRate } from "../../lib/format";
 import { useQuery } from "../../lib/useQuery";
+import { logFrontend } from "../../lib/logging";
 import { skuFilterOptions } from "../../lib/recipe";
 import { QualityCharts, Histogram } from "./ReportCharts";
 import "./Reports.css";
@@ -62,7 +63,7 @@ export default function Reports() {
   const exportInFlight = useRef(false);
   const [exportCount, setExportCount] = useState(0);
   const [messages, contextHolder] = message.useMessage();
-  const report = useQuery(dbStatus.connected, () => db.report(filter), [filter, revision], false);
+  const report = useQuery(dbStatus.connected, () => db.report(filter), [filter, revision], false, "report");
   const list = useQuery(dbStatus.connected, () => db.list(filter, page, 10), [filter, page, revision], false);
   const skus = useQuery(dbStatus.connected, () => db.skus({}), [revision]);
   const data = report.data;
@@ -98,7 +99,7 @@ export default function Reports() {
       if (!result) { messages.info("Không có dữ liệu phù hợp để xuất Excel."); return; }
       await writeFile(path, result.bytes);
       messages.success(`Đã xuất Excel ${fmtInt(result.count)} gậy.`);
-    } catch (e) { messages.error(`Xuất Excel thất bại: ${errorText(e)}`, 8); }
+    } catch (e) { logFrontend("excel_failed", "report"); messages.error(`Xuất Excel thất bại: ${errorText(e)}`, 8); }
     finally { exportInFlight.current = false; setExporting(false); }
   };
   const cards = [

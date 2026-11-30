@@ -16,7 +16,7 @@ fn activity_extends_only_the_matching_unexpired_session() {
 }
 
 #[tokio::test]
-async fn anonymous_reads_work_without_database_but_writes_fail_closed() {
+async fn operator_access_needs_no_login_but_privileged_access_fails_closed() {
     let auth = Auth::default();
     let db = crate::db::DbPool::default();
     assert_eq!(auth.state(&db).await.unwrap().role, Role::Operator);
@@ -33,9 +33,7 @@ async fn expiry_waits_for_inflight_access_and_then_demotes() {
     let saved = Session::new(1, "hash".into());
     *saved.last_activity.lock().unwrap() = Instant::now() - IDLE_TIMEOUT;
     *auth.session.write().await = Some(saved);
-    let access = Access {
-        _session: Some(auth.session.read().await),
-    };
+    let access = auth.hold_session().await;
     let other = auth.clone();
     let pending = tokio::spawn(async move { other.state(&crate::db::DbPool::default()).await });
     tokio::task::yield_now().await;
@@ -49,6 +47,23 @@ async fn expiry_waits_for_inflight_access_and_then_demotes() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn operator_production_guard_blocks_session_changes_but_not_reads() {
+    let auth = Auth::default();
+    let db = crate::db::DbPool::default();
+    let access = auth.hold_session().await;
+    assert!(auth.session.try_write().is_err());
+    assert_eq!(auth.state(&db).await.unwrap().role, Role::Operator);
+    assert!(auth.require(&db, Role::Operator).await.is_ok());
+    assert!(auth.require(&db, Role::Leader).await.is_err());
+    assert!(auth.require(&db, Role::Admin).await.is_err());
+    drop(access);
+    assert!(auth.session.try_write().is_ok());
+    // Ordinary Operator reads must not pin a session.
+    let _read = auth.require(&db, Role::Operator).await.unwrap();
+    assert!(auth.session.try_write().is_ok());
 }
 
 #[tokio::test]
@@ -158,7 +173,7 @@ async fn verify_database(pool: PgPool) {
         before
     );
     // Polling and trusted activity must remain possible while an authorized transfer holds Access.
-    let access = auth.require(&db, Role::Leader).await.unwrap();
+    let access = auth.hold_session().await;
     let state = tokio::time::timeout(Duration::from_secs(1), auth.state(&db))
         .await
         .unwrap()

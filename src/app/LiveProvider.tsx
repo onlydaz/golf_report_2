@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { db, errorText, onDbError, onDbStatus, onSaved, type AppInfo, type DbStatus } from "../lib/db";
 import { recipeApi, type RecipeCatalog, type RecipePlcStatus } from "../lib/recipe";
 import { useQuery } from "../lib/useQuery";
+import { logLoadFailure } from "../lib/logging";
 import {
   onControlArea,
   onPlcStatus,
@@ -88,6 +89,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         const value = await productionApi.get();
         if (!disposed) receiveProduction(value);
       } catch (e) {
+        if (!disposed) logLoadFailure("production", e);
         if (!disposed && !productionRef.current) setProduction({ selection: null, revision: -1,
           mode: { kind: "recipe", revision: null }, sessionId: "", sessionStartedAt: "", error: errorText(e) });
       }
@@ -100,7 +102,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [savedTick, setSavedTick] = useState(0);
   const [catalogRevision, setCatalogRevision] = useState(0);
-  const catalogQuery = useQuery(dbStatus.connected, recipeApi.list, [catalogRevision]);
+  const catalogQuery = useQuery(dbStatus.connected, recipeApi.list, [catalogRevision], true, "catalog");
   const catalog = useMemo(() => ({ data: catalogQuery.data, loading: catalogQuery.loading, error: catalogQuery.error }),
     [catalogQuery.data, catalogQuery.loading, catalogQuery.error]);
   const [recipeApplying, setRecipeApplying] = useState(false);
@@ -129,6 +131,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         setRecipeSnapshot({ connection: plcStatus, status });
       } catch (e) {
+        if (active) logLoadFailure("recipe", e);
         if (active) setRecipeSnapshot({ connection: plcStatus, status: {
           handshake: null, busy: false, needsReconcile: false, commissioned: false,
           maxWriteWords: null, confirmationReference: "",
@@ -160,16 +163,16 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         unlisten = off;
         const snapshot = await getPlcDiagnostics();
         if (!disposed) receiveDiagnostics(snapshot);
-      } catch (e) { if (!disposed) setDiagnosticsError(String(e)); }
+      } catch (e) { if (!disposed) { logLoadFailure("plc", e); setDiagnosticsError(String(e)); } }
     })();
     return () => { disposed = true; unlisten?.(); };
   }, []);
   const [control, setControl] = useState<LiveControl>({ control: null, lastPoll: null, pollError: null });
 
   useEffect(() => {
-    plc.status().then(setPlcStatus).catch(() => undefined);
-    db.status().then(setDbStatus).catch(() => undefined);
-    db.appInfo().then(setInfo).catch(() => undefined);
+    plc.status().then(setPlcStatus).catch(e => logLoadFailure("plc", e));
+    db.status().then(setDbStatus).catch(e => logLoadFailure("database", e));
+    db.appInfo().then(setInfo).catch(e => logLoadFailure("app_info", e));
   }, []);
 
   useEvents(() => [

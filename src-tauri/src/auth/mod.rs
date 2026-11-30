@@ -130,6 +130,18 @@ pub struct Auth {
 // Retained through the entire command: logout cannot interrupt an authorized transfer.
 pub struct Access<'a> {
     _session: Option<RwLockReadGuard<'a, Option<Session>>>,
+    log_actor: Option<String>,
+}
+
+impl Access<'_> {
+    /// Observation only: does not grant privileges or query the database.
+    pub fn log_actor(&self) -> String {
+        if let Some(actor) = &self.log_actor { return actor.clone(); }
+        self._session.as_ref().and_then(|guard| guard.as_ref())
+            .filter(|session| !session.expired(Instant::now()))
+            .map(|session| format!("Tài khoản #{}", session.user_id))
+            .unwrap_or_else(|| "Người vận hành".into())
+    }
 }
 
 impl Auth {
@@ -171,15 +183,28 @@ impl Auth {
             return Ok(SessionState::operator(None));
         };
         if saved.expired(Instant::now()) {
+            crate::logging::Entry::new("INFO", "Tài khoản", "session_expired", "Phiên đăng nhập đã hết hạn")
+                .actor(format!("Tài khoản #{}", saved.user_id)).send();
             *session = None;
             return Ok(SessionState::operator(Some("idle")));
         }
         match Self::current(&db.get()?, saved).await? {
             Some(row) => Ok(SessionState::authenticated(row.user, saved)),
             None => {
+                crate::logging::Entry::new("WARN", "Tài khoản", "session_revoked", "Phiên đăng nhập không còn hợp lệ")
+                    .actor(format!("Tài khoản #{}", saved.user_id)).send();
                 *session = None;
                 Ok(SessionState::operator(Some("revoked")))
             }
+        }
+    }
+
+    /// Keep session changes waiting until an Operator-permitted production write finishes.
+    /// This holds the session only; it does not grant privileged access.
+    pub async fn hold_session(&self) -> Access<'_> {
+        Access {
+            _session: Some(self.session.read().await),
+            log_actor: None,
         }
     }
 
@@ -189,12 +214,12 @@ impl Auth {
         minimum: Role,
     ) -> Result<Access<'a>, String> {
         if minimum == Role::Operator {
-            return Ok(Access { _session: None });
+            return Ok(Access { _session: None, log_actor: None });
         }
         let session = self.session.read().await;
         let saved = session
             .as_ref()
-            .ok_or("Vui lòng đăng nhập Leader hoặc Admin để sử dụng chức năng này.")?;
+            .ok_or("Vui lòng đăng nhập Trưởng ca hoặc Quản trị viên để sử dụng chức năng này.")?;
         if saved.expired(Instant::now()) {
             return Err(
                 "Phiên đã hết hạn sau 15 phút không hoạt động. Vui lòng đăng nhập lại.".into(),
@@ -216,6 +241,7 @@ impl Auth {
         }
         Ok(Access {
             _session: Some(session),
+            log_actor: Some(format!("{} (#{})", row.user.username, row.user.id)),
         })
     }
 }

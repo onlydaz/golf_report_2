@@ -3,6 +3,7 @@ import { Alert, AutoComplete, Button, Form, Input, Modal, Select, Table, Tag, me
 import { PlusOutlined } from "@ant-design/icons";
 import { useLive } from "../../app/LiveProvider";
 import { errorText } from "../../lib/db";
+import { logFrontend } from "../../lib/logging";
 import { copyRecipeStations, customerOptions, recipeApi, skuValidationError, type Recipe } from "../../lib/recipe";
 
 export function CopyRecipeModal({ target, dirty, disabled, onBusyChange, onCopy, onClose }: {
@@ -33,8 +34,10 @@ export function CopyRecipeModal({ target, dirty, disabled, onBusyChange, onCopy,
         okText: "Sao chép", cancelText: "Tiếp tục sửa",
       })) return;
       if (!active.current) return;
-      onCopy(next); onClose();
-    } catch (e) { if (active.current) setError(errorText(e)); }
+      onCopy(next);
+      logFrontend("recipe_copied", "recipe", target.sku, source.sku);
+      onClose();
+    } catch (e) { logFrontend("recipe_copy_failed", "recipe", target.sku, selected.sku); if (active.current) setError(errorText(e)); }
     finally {
       inFlight.current = false;
       if (active.current) { setBusy(false); onBusyChange(false); }

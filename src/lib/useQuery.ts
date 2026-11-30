@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { errorText } from "./db";
+import { logLoadFailure, type LogOperation } from "./logging";
 
 /** Re-run a query when its inputs change; keeps the last good data while reloading. */
-export function useQuery<T>(enabled: boolean, run: () => Promise<T>, deps: unknown[], keepPreviousData = true) {
+export function useQuery<T>(enabled: boolean, run: () => Promise<T>, deps: unknown[], keepPreviousData = true, operation: LogOperation = "database") {
   const key = useMemo(() => ({}), [enabled, ...deps]);
   const [state, setState] = useState<{ key: object; data?: T; error: string; loading: boolean }>();
   useEffect(() => {
@@ -14,7 +15,11 @@ export function useQuery<T>(enabled: boolean, run: () => Promise<T>, deps: unkno
         if (!active) return;
         setState({ key, data: v, error: "", loading: false });
       })
-      .catch((e) => active && setState((s) => ({ key, data: keepPreviousData ? s?.data : undefined, error: errorText(e), loading: false })));
+      .catch((e) => {
+        if (!active) return;
+        logLoadFailure(operation, e);
+        setState((s) => ({ key, data: keepPreviousData ? s?.data : undefined, error: errorText(e), loading: false }));
+      });
     return () => {
       active = false;
     };

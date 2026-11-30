@@ -81,19 +81,27 @@ impl AppConfig {
     /// Load `config.toml`; on a missing or invalid file, log and use the defaults.
     pub fn load() -> Self {
         let Some(path) = find_file() else {
-            eprintln!("config: {FILE_NAME} not found, using defaults");
+            crate::logging::Entry::new("WARN", "Ứng dụng", "config_missing", "Không tìm thấy config.toml; sử dụng cấu hình mặc định").send();
             return Self::default();
         };
         match std::fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|s| toml::from_str(&s).map_err(|e| e.to_string()))
+            .map_err(|e| {
+                crate::logging::Entry::new("ERROR", "Ứng dụng", "config_read_failed", "Không đọc được config.toml; sử dụng cấu hình mặc định")
+                    .detail(format!("I/O={:?}", e.kind())).send();
+                e.to_string()
+            })
+            .and_then(|s| toml::from_str(&s).map_err(|e| {
+                // Never include TOML source lines: they can contain the database password.
+                crate::logging::Entry::new("ERROR", "Ứng dụng", "config_parse_failed", "Cấu hình config.toml không hợp lệ; sử dụng cấu hình mặc định")
+                    .detail(format!("byte_range={:?}", e.span())).send();
+                e.to_string()
+            }))
         {
             Ok(cfg) => {
-                eprintln!("config: loaded {}", path.display());
+                crate::logging::Entry::new("INFO", "Ứng dụng", "config_loaded", "Đã đọc cấu hình config.toml").send();
                 cfg
             }
-            Err(e) => {
-                eprintln!("config: cannot read {}: {e}; using defaults", path.display());
+            Err(_) => {
                 Self::default()
             }
         }

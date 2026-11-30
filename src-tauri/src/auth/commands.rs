@@ -34,6 +34,7 @@ pub async fn auth_login(
         Ok(username) => username,
         Err(_) => {
             attempts.failed();
+            crate::logging::Entry::new("WARN", "Tài khoản", "login_failed", "Đăng nhập thất bại").actor("Người vận hành").send();
             return Err("Tên đăng nhập hoặc mật khẩu không đúng.".into());
         }
     };
@@ -56,14 +57,18 @@ pub async fn auth_login(
         // A lock/reset may have completed while Argon2 was running.
         let Some(current) = Auth::current(&pool, &candidate).await? else {
             attempts.failed();
+            crate::logging::Entry::new("WARN", "Tài khoản", "login_failed", "Đăng nhập thất bại").actor("Người vận hành").send();
             return Err("Tên đăng nhập hoặc mật khẩu không đúng.".into());
         };
+        crate::logging::Entry::new("INFO", "Tài khoản", "login_succeeded", "Đăng nhập thành công")
+            .actor(format!("{} (#{})", current.user.username, current.user.id)).send();
         let state = SessionState::authenticated(current.user, &candidate);
         *session = Some(candidate);
         *attempts = Default::default();
         Ok(state)
     } else {
         attempts.failed();
+        crate::logging::Entry::new("WARN", "Tài khoản", "login_failed", "Đăng nhập thất bại").actor("Người vận hành").send();
         Err("Tên đăng nhập hoặc mật khẩu không đúng.".into())
     }
 }
@@ -74,6 +79,10 @@ pub async fn auth_logout(auth: State<'_, Auth>) -> Result<(), String> {
         .session
         .try_write()
         .map_err(|_| "Đang xử lý thao tác. Vui lòng chờ hoàn tất trước khi đăng xuất.")?;
+    if let Some(saved) = session.as_ref() {
+        crate::logging::Entry::new("INFO", "Tài khoản", "logout", "Đã đăng xuất")
+            .actor(format!("Tài khoản #{}", saved.user_id)).send();
+    }
     *session = None;
     Ok(())
 }

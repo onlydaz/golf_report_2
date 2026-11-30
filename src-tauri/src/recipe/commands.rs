@@ -40,11 +40,21 @@ pub async fn recipe_create(
     customer: String,
     sku: String,
 ) -> Result<RecipeSummary, String> {
-    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
-    let _operation = lifecycle.operation()?;
-    let summary = store::create(&db.get()?, &customer, &sku).await?;
-    let _ = app.emit("recipe://changed", ());
-    Ok(summary)
+    let log_sku = sku.clone();
+    let mut log_actor = "Người vận hành".to_owned();
+    let result: Result<RecipeSummary, String> = async {
+        let _access = auth.require(&db, crate::auth::Role::Admin).await?;
+        log_actor = _access.log_actor();
+        let _operation = lifecycle.operation()?;
+        let summary = store::create(&db.get()?, &customer, &sku).await?;
+        let _ = app.emit("recipe://changed", ());
+        Ok(summary)
+    }.await;
+    let level = if result.is_ok() { "INFO" } else { "ERROR" };
+    let detail = if result.is_ok() { "success" } else { "failed" };
+    crate::logging::Entry::new(level, "Danh mục", "catalog_create", &format!("Thêm khách hàng/SKU: {}", if result.is_ok() { "thành công" } else { "không thành công" }))
+        .actor(log_actor).context(crate::logging::Context { sku: Some(log_sku), ..Default::default() }).detail(detail).send();
+    result
 }
 
 #[tauri::command]
@@ -56,18 +66,29 @@ pub async fn recipe_save(
     lifecycle: State<'_, crate::shutdown::Shutdown>,
     recipe: SaveRecipe,
 ) -> Result<Recipe, String> {
-    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
-    let _operation = lifecycle.operation()?;
-    let _transition = production
-        .transition
-        .try_lock()
-        .map_err(|_| "Đang nạp hoặc xác nhận công thức. Vui lòng chờ trước khi lưu.")?;
-    let saved = store::save(&db.get()?, recipe).await?;
-    let _ = app.emit("recipe://changed", ());
-    Ok(saved)
+    let log_sku = recipe.sku.clone();
+    let mut log_actor = "Người vận hành".to_owned();
+    let result: Result<Recipe, String> = async {
+        let _access = auth.require(&db, crate::auth::Role::Leader).await?;
+        log_actor = _access.log_actor();
+        let _operation = lifecycle.operation()?;
+        let _transition = production
+            .transition
+            .try_lock()
+            .map_err(|_| "Đang nạp hoặc xác nhận công thức. Vui lòng chờ trước khi lưu.")?;
+        let saved = store::save(&db.get()?, recipe).await?;
+        let _ = app.emit("recipe://changed", ());
+        Ok(saved)
+    }.await;
+    let level = if result.is_ok() { "INFO" } else { "ERROR" };
+    let detail = match &result { Ok(recipe) => format!("recipe_rev={}", recipe.summary.recipe_rev), Err(_) => "failed".to_owned() };
+    crate::logging::Entry::new(level, "Recipe", "recipe_save", &format!("Lưu công thức: {}", if result.is_ok() { "thành công" } else { "không thành công" }))
+        .actor(log_actor).context(crate::logging::Context { sku: Some(log_sku), ..Default::default() }).detail(detail).send();
+    result
 }
 
-/// Apply the saved recipe when needed, then commit the verified production selection.
+/// Operator write entry point: load parameters only from the saved recipe, then
+/// commit the production selection after verification. Never accept raw PLC writes.
 #[tauri::command]
 pub async fn production_confirm(
     app: tauri::AppHandle,
@@ -80,53 +101,67 @@ pub async fn production_confirm(
     customer: String,
     sku: String,
 ) -> Result<Snapshot, String> {
-    let _access = auth.require(&db, crate::auth::Role::Leader).await?;
-    let _operation = lifecycle.operation()?;
-    let _transition = production
-        .transition
-        .try_lock()
-        .map_err(|_| "Đang xử lý SKU hoặc công thức. Vui lòng chờ.")?;
-    transfer.ensure_shutdown_safe()?;
-    let pool = db.get()?;
-    let recipe = store::get(&pool, &sku).await?;
-    if recipe.summary.customer != customer {
-        return Err("Mã hàng không thuộc khách hàng đã chọn.".into());
-    }
-    let mode = selection_mode(&recipe)?;
-    let _pause = lifecycle.pause_collection().await?;
-    let mut connection = plc.subscribe_status();
-    if *connection.borrow_and_update() != PlcStatus::Connected {
-        return Err("PLC chưa kết nối.".into());
-    }
-    let status = transfer.status(&plc).await;
-    invalidate_unknown_production(&app, &production, &status);
-    verify_handshake(&status)?;
-    ensure_drained(&plc).await?;
-    // Do not commit from a status read taken before the data/ACK checks.
-    let status = transfer.status(&plc).await;
-    invalidate_unknown_production(&app, &production, &status);
-    verify_handshake(&status)?;
-    if recipe.summary.configured && !matches_recipe(&status, &recipe) {
-        let report = apply_and_confirm(
-            &app,
-            &production,
-            &plc,
-            &transfer,
-            &pool,
-            &connection,
-            &sku,
-            recipe.summary.recipe_rev,
-        )
-        .await
-        .map_err(|error| error.message)?;
-        // A completed transfer can still report a PLC rejection or an uncertain result.
-        if report.outcome != Outcome::Success {
-            return Err(report.message);
+    let log_sku = sku.clone();
+    let mut log_actor = "Người vận hành".to_owned();
+    let result: Result<Snapshot, String> = async {
+        let _access = auth.require(&db, crate::auth::Role::Operator).await?;
+        let _session = auth.hold_session().await;
+        log_actor = _session.log_actor();
+        let _operation = lifecycle.operation()?;
+        let _transition = production
+            .transition
+            .try_lock()
+            .map_err(|_| "Đang xử lý SKU hoặc công thức. Vui lòng chờ.")?;
+        transfer.ensure_shutdown_safe()?;
+        let pool = db.get()?;
+        let recipe = store::get(&pool, &sku).await?;
+        if recipe.summary.customer != customer {
+            return Err("Mã hàng không thuộc khách hàng đã chọn.".into());
         }
-        return Ok(production.get());
-    }
-    production.confirm(&app, customer, sku, mode, &connection)?;
-    Ok(production.get())
+        let mode = selection_mode(&recipe)?;
+        let _pause = lifecycle.pause_collection().await?;
+        let mut connection = plc.subscribe_status();
+        if *connection.borrow_and_update() != PlcStatus::Connected {
+            return Err("PLC chưa kết nối.".into());
+        }
+        let status = transfer.status(&plc).await;
+        invalidate_unknown_production(&app, &production, &status);
+        verify_handshake(&status)?;
+        ensure_drained(&plc).await?;
+        // Do not commit from a status read taken before the data/ACK checks.
+        let status = transfer.status(&plc).await;
+        invalidate_unknown_production(&app, &production, &status);
+        verify_handshake(&status)?;
+        if recipe.summary.configured && !matches_recipe(&status, &recipe) {
+            let report = apply_and_confirm(
+                &app,
+                &production,
+                &plc,
+                &transfer,
+                &pool,
+                &connection,
+                &sku,
+                recipe.summary.recipe_rev,
+            )
+            .await
+            .map_err(|error| error.message)?;
+            // A completed transfer can still report a PLC rejection or an uncertain result.
+            if report.outcome != Outcome::Success {
+                return Err(report.message);
+            }
+            return Ok(production.get());
+        }
+        production.confirm(&app, customer, sku, mode, &connection)?;
+        Ok(production.get())
+    }.await;
+    let level = if result.is_ok() { "INFO" } else { "ERROR" };
+    let detail = if result.is_ok() { "success" } else { "failed" };
+    crate::logging::Entry::new(level, "SKU", "production_confirm", &format!("Xác nhận hoặc chuyển SKU sản xuất: {}", if result.is_ok() { "thành công" } else { "không thành công" }))
+        .actor(log_actor).context(crate::logging::Context {
+            sku: Some(log_sku), production_session: result.as_ref().ok().map(|snapshot| snapshot.session_id.clone()),
+            ..Default::default()
+        }).detail(detail).send();
+    result
 }
 
 fn selection_mode(recipe: &Recipe) -> Result<Mode, String> {
@@ -202,29 +237,42 @@ pub async fn recipe_apply(
     recipe_rev: i32,
     lifecycle: State<'_, crate::shutdown::Shutdown>,
 ) -> Result<TransferReport, TransferError> {
-    let _access = auth
-        .require(&db, crate::auth::Role::Leader)
+    let log_sku = sku.clone();
+    let mut log_actor = "Người vận hành".to_owned();
+    let result: Result<TransferReport, TransferError> = async {
+        let _access = auth
+            .require(&db, crate::auth::Role::Leader)
+            .await
+            .map_err(TransferError::failed)?;
+        log_actor = _access.log_actor();
+        let _operation = lifecycle.operation().map_err(TransferError::failed)?;
+        let _transition = production
+            .transition
+            .try_lock()
+            .map_err(|_| TransferError::failed("Đang xác nhận SKU sản xuất. Vui lòng chờ."))?;
+        let pool = db.get().map_err(TransferError::failed)?;
+        let _pause = lifecycle
+            .pause_collection()
+            .await
+            .map_err(TransferError::failed)?;
+        let mut connection = plc.subscribe_status();
+        if *connection.borrow_and_update() != PlcStatus::Connected {
+            return Err(TransferError::failed("PLC chưa kết nối."));
+        }
+        ensure_drained(&plc).await.map_err(TransferError::failed)?;
+        apply_and_confirm(
+            &app, &production, &plc, &transfer, &pool, &connection, &sku, recipe_rev,
+        )
         .await
-        .map_err(TransferError::failed)?;
-    let _operation = lifecycle.operation().map_err(TransferError::failed)?;
-    let _transition = production
-        .transition
-        .try_lock()
-        .map_err(|_| TransferError::failed("Đang xác nhận SKU sản xuất. Vui lòng chờ."))?;
-    let pool = db.get().map_err(TransferError::failed)?;
-    let _pause = lifecycle
-        .pause_collection()
-        .await
-        .map_err(TransferError::failed)?;
-    let mut connection = plc.subscribe_status();
-    if *connection.borrow_and_update() != PlcStatus::Connected {
-        return Err(TransferError::failed("PLC chưa kết nối."));
-    }
-    ensure_drained(&plc).await.map_err(TransferError::failed)?;
-    apply_and_confirm(
-        &app, &production, &plc, &transfer, &pool, &connection, &sku, recipe_rev,
-    )
-    .await
+    }.await;
+    let level = match &result { Ok(report) if report.outcome == Outcome::Success => "INFO", Ok(report) if report.outcome == Outcome::Unknown => "WARN", Err(error) if error.kind == Outcome::Unknown => "WARN", _ => "ERROR" };
+    let detail = match &result {
+        Ok(report) => format!("outcome={:?}; pc_cmd={}; plc_ack={}; act_rev={}", report.outcome, report.handshake.pc_cmd, report.handshake.plc_ack, report.handshake.act_rev),
+        Err(error) => format!("outcome={:?}", error.kind),
+    };
+    crate::logging::Entry::new(level, "Recipe", "recipe_apply", &format!("Nạp và xác nhận công thức PLC: {}", if result.is_ok() && level == "INFO" { "thành công" } else { "không thành công hoặc chưa xác định" }))
+        .actor(log_actor).context(crate::logging::Context { sku: Some(log_sku), ..Default::default() }).detail(detail).send();
+    result
 }
 
 // Callers retain authorization, transition and collection-pause guards, and drain old results first.
@@ -331,34 +379,47 @@ pub async fn recipe_reconcile(
     transfer: State<'_, RecipeTransfer>,
     lifecycle: State<'_, crate::shutdown::Shutdown>,
 ) -> Result<TransferReport, TransferError> {
-    let _access = auth
-        .require(&db, crate::auth::Role::Leader)
+    let log_sku = String::new();
+    let mut log_actor = "Người vận hành".to_owned();
+    let result: Result<TransferReport, TransferError> = async {
+        let _access = auth
+            .require(&db, crate::auth::Role::Leader)
+            .await
+            .map_err(TransferError::failed)?;
+        log_actor = _access.log_actor();
+        let _operation = lifecycle.operation().map_err(TransferError::failed)?;
+        let _transition = production
+            .transition
+            .try_lock()
+            .map_err(|_| TransferError::failed("Đang xác nhận SKU sản xuất. Vui lòng chờ."))?;
+        let pool = db.get().map_err(TransferError::failed)?;
+        let _pause = lifecycle
+            .pause_collection()
+            .await
+            .map_err(TransferError::failed)?;
+        let mut connection = plc.subscribe_status();
+        connection.borrow_and_update();
+        ensure_drained(&plc).await.map_err(TransferError::failed)?;
+        let result = transfer.reconcile(&plc).await;
+        finish_production(
+            &app,
+            &production,
+            &plc,
+            &transfer,
+            &pool,
+            &connection,
+            result,
+        )
         .await
-        .map_err(TransferError::failed)?;
-    let _operation = lifecycle.operation().map_err(TransferError::failed)?;
-    let _transition = production
-        .transition
-        .try_lock()
-        .map_err(|_| TransferError::failed("Đang xác nhận SKU sản xuất. Vui lòng chờ."))?;
-    let pool = db.get().map_err(TransferError::failed)?;
-    let _pause = lifecycle
-        .pause_collection()
-        .await
-        .map_err(TransferError::failed)?;
-    let mut connection = plc.subscribe_status();
-    connection.borrow_and_update();
-    ensure_drained(&plc).await.map_err(TransferError::failed)?;
-    let result = transfer.reconcile(&plc).await;
-    finish_production(
-        &app,
-        &production,
-        &plc,
-        &transfer,
-        &pool,
-        &connection,
-        result,
-    )
-    .await
+    }.await;
+    let level = match &result { Ok(report) if report.outcome == Outcome::Success => "INFO", Ok(report) if report.outcome == Outcome::Unknown => "WARN", Err(error) if error.kind == Outcome::Unknown => "WARN", _ => "ERROR" };
+    let detail = match &result {
+        Ok(report) => format!("outcome={:?}; pc_cmd={}; plc_ack={}; act_rev={}", report.outcome, report.handshake.pc_cmd, report.handshake.plc_ack, report.handshake.act_rev),
+        Err(error) => format!("outcome={:?}", error.kind),
+    };
+    crate::logging::Entry::new(level, "Recipe", "recipe_reconcile", &format!("Đối chiếu handshake công thức PLC: {}", if result.is_ok() && level == "INFO" { "thành công" } else { "không thành công hoặc chưa xác định" }))
+        .actor(log_actor).context(crate::logging::Context { sku: Some(log_sku), ..Default::default() }).detail(detail).send();
+    result
 }
 
 async fn ensure_drained(plc: &PlcHandle) -> Result<(), String> {

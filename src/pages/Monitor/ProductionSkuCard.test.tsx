@@ -13,7 +13,7 @@ const snapshot: ProductionSnapshot = {
   selection: { customer: "TM", sku: "MH1253R" }, mode: { kind: "recipe", revision: 1 },
   error: null, revision: 1, sessionId: "old-session", sessionStartedAt: "2026-11-26T00:00:00Z",
 };
-vi.mock("../../app/AuthProvider", () => ({ useAuth: () => ({ role: "LEADER" }) }));
+vi.mock("../../app/AuthProvider", () => ({ useAuth: () => ({ role: "OPERATOR", user: null }) }));
 vi.mock("../../app/LiveProvider", () => ({
   useLive: () => ({ dbStatus: { connected: true }, plcStatus: { state: "connected" }, catalog: {
     loading: false, error: "", data: ["MH1253R", "MH1287S"].map((sku, index) => ({

@@ -4,6 +4,7 @@ import { ArrowLeftOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { useLocation, useNavigate, useParams } from "react-router";
 import PageHeader from "../../components/PageHeader";
+import { logLoadFailure } from "../../lib/logging";
 import { ResultTag } from "../../components/Result";
 import { attemptCount, decidingAttempt, measuredPoints, stationOf, type StationKey } from "../../components/stick";
 import { db, errorText } from "../../lib/db";
@@ -78,7 +79,7 @@ export default function MeasurementDetail() {
       if (!active) return;
       if (detail) setLoaded(detail);
       else setError("Không tìm thấy phép đo này trong cơ sở dữ liệu.");
-    }).catch((e) => active && setError(errorText(e)));
+    }).catch((e) => { if (active) { logLoadFailure("measurement", e); setError(errorText(e)); } });
     return () => { active = false; };
   }, [id]);
 
