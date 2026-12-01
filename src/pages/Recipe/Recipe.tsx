@@ -54,17 +54,17 @@ function StationEditor({ name, station, disabled, onChange }: {
       dataSource={station.points.map((point, index) => ({ ...point, index }))} rowKey="index"
       rowClassName={row => !active || row.index >= (station.numPoints ?? 0) ? "recipe-point-unused" : ""}
       columns={[
-        { title: "Điểm đo", key: "point", align: "center", width: 90, render: (_, row) => <span title={`Index ${row.index}`}>P{row.index + 1}</span> },
+        { title: "Điểm đo", key: "point", align: "center", width: 90, render: (_, row) => <span title={`Index ${row.index}`}>P{row.index}</span> },
         ...pointFields.map(field => ({ title: field.title, key: field.key, align: "center" as const,
           render: (_: unknown, row: RecipePoint & { index: number }) => <InputNumber
-            aria-label={`${name.toUpperCase()} · P${row.index + 1} · ${field.title}`}
+            aria-label={`${name.toUpperCase()} · P${row.index} · ${field.title}`}
             value={row[field.key]} placeholder="—" step={0.1}
             disabled={disabled || !active || row.index >= (station.numPoints ?? 0)}
             onChange={value => update({ points: station.points.map((point, index) =>
               index === row.index ? { ...point, [field.key]: value } : point) })} />,
         })),
       ]} />
-    <p className="recipe-help">P1–P10 tương ứng index 0–9. Chỉ nhập điểm đang sử dụng; các điểm còn lại ghi 0 khi nạp PLC. Đổi số điểm hoặc bỏ qua trạm không xóa thông số đã nhập.</p>
+    <p className="recipe-help">P0–P9 tương ứng index 0–9. Chỉ nhập điểm đang sử dụng; các điểm còn lại ghi 0 khi nạp PLC. Đổi số điểm hoặc bỏ qua trạm không xóa thông số đã nhập.</p>
   </div>;
 }
 

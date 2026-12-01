@@ -146,8 +146,8 @@ export function recipeErrors(recipe: Recipe): string[] {
       errors.push(`${label}: nhập đủ hai dung sai không âm.`);
     }
     s.points.slice(0, s.numPoints ?? 0).forEach((p, i) => {
-      if (![p.posLinear, p.posPressFixed, p.posForce].every(real)) errors.push(`${label} · P${i + 1}: nhập đủ ba vị trí (mm).`);
-      if (![p.load, p.bend].every(v => real(v) && Math.fround(v!) > 0)) errors.push(`${label} · P${i + 1}: lực đè và độ cong phải lớn hơn 0 (REAL 32 bit).`);
+      if (![p.posLinear, p.posPressFixed, p.posForce].every(real)) errors.push(`${label} · P${i}: nhập đủ ba vị trí (mm).`);
+      if (![p.load, p.bend].every(v => real(v) && Math.fround(v!) > 0)) errors.push(`${label} · P${i}: lực đè và độ cong phải lớn hơn 0 (REAL 32 bit).`);
     });
   }
   return errors;

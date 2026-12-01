@@ -114,14 +114,14 @@ fn validate_station(s: &Station, name: &str) -> Result<(), String> {
     // Preserve unused saved values; the encoder writes zeroes for unused PLC positions.
     for (i, p) in s.points.iter().take(count as usize).enumerate() {
         if p.pos_linear.is_none() || p.pos_press_fixed.is_none() || p.pos_force.is_none() {
-            return Err(format!("{name} · P{}: nhập đủ ba vị trí (mm).", i + 1));
+            return Err(format!("{name} · P{}: nhập đủ ba vị trí (mm).", i));
         }
         if !p.load.is_some_and(|v| v > 0.0 && (v as f32) > 0.0)
             || !p.bend.is_some_and(|v| v > 0.0 && (v as f32) > 0.0)
         {
             return Err(format!(
                 "{name} · P{}: lực đè và độ cong phải lớn hơn 0 (REAL 32 bit).",
-                i + 1
+                i
             ));
         }
     }
