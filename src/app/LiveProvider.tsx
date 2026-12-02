@@ -188,8 +188,10 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       // A record can arrive before its production-change event. Its captured snapshot
       // establishes the same backend session; older snapshots never replace it.
       receiveProduction(captured);
+      // Match the identity captured by the backend, including unassigned measurements.
+      const capturedSku = captured.error == null ? captured.selection?.sku ?? "" : "";
       if (productionRef.current?.sessionId !== captured.sessionId
-        || captured.selection?.sku !== productCode) return;
+        || capturedSku !== productCode) return;
       const received = new Date(receivedAt);
       setLast(previous => previous && previous.productionSession === captured.sessionId && previous.receivedAt > received
         ? previous : { record: { ...record, productCode }, productionSession: captured.sessionId,

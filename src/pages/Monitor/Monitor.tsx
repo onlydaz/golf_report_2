@@ -182,7 +182,9 @@ function CurrentStick({
   return (
     <Card className="section-card monitor-current">
       <div className="monitor-current-heading">
-        <h2>Gậy vừa kiểm tra · {r ? `#${r.stickNo}` : "Chưa có kết quả đo trong phiên hiện tại"}</h2>
+        <h2>Gậy vừa kiểm tra · {r ? `#${r.stickNo}` : "Chưa có kết quả đo trong phiên hiện tại"}
+          {r && !r.productCode && <> <Tag>Chưa gán SKU</Tag></>}
+        </h2>
         {r && (
           <span title={PLC_LOAD_SOURCE}>
             {fmtTime(current.receivedAt)} · Lực đè cài đặt BUTT {fmtKg(r.butt.load)} kg / TIP{" "}
@@ -227,7 +229,7 @@ function RecentTable({
     () => [
       { title: "Thời gian", dataIndex: "receivedAt", render: fmtTime, width: 120 },
       { title: "Số gậy", dataIndex: "stickNo", render: (v) => `#${v}`, width: 90 },
-      { title: "SKU", dataIndex: "productCode", render: (v) => v || "—", width: 150 },
+      { title: "SKU", dataIndex: "productCode", render: (v) => v || "Chưa gán SKU", width: 150 },
       { title: "BUTT P1 / P2 / P3 / P4 (mm)", render: (_, r) => r.buttBends.map((v) => fmtNum(v)).join(" / "), width: 280 },
       { title: "TIP (mm)", render: (_, r) => fmtNum(r.tipBends[0]), width: 100 },
       { title: "BUTT", dataIndex: "buttResult", render: (v) => <ResultTag value={v} />, width: 100 },
@@ -264,7 +266,7 @@ function RecentTable({
 }
 
 export default function Monitor() {
-  const { dbStatus, info, last, savedTick } = useLive();
+  const { dbStatus, plcStatus, info, last, savedTick } = useLive();
   const production = useProduction();
   const connected = dbStatus.connected;
   const [recentPage, setRecentPage] = useState(1);
@@ -272,32 +274,33 @@ export default function Monitor() {
   const openStick = useOpenStick();
   const selection = production.snapshot?.selection;
   const sku = selection?.sku;
+  const measurementSku = productionStatus(production.snapshot, plcStatus?.state === "connected").confirmed ? (sku ?? "") : "";
   const sessionId = production.snapshot?.sessionId;
   const sessionStartedAt = production.snapshot?.sessionStartedAt;
-  const liveCurrent = last && last.productionSession === sessionId && last.record.productCode === sku ? last : undefined;
+  const liveCurrent = last && last.productionSession === sessionId && last.record.productCode === measurementSku ? last : undefined;
 
-  // Only fall back to a saved record from this SKU and production session.
-  const savedCurrent = useQuery(connected && !!sku && !!sessionId && !liveCurrent, async () => {
-    const page = await db.list({ productCode: sku!, productionSession: sessionId! }, 1, 1);
+  // An empty productCode explicitly selects unassigned measurements, never the previous SKU.
+  const savedCurrent = useQuery(connected && !!sessionId && !liveCurrent, async () => {
+    const page = await db.list({ productCode: measurementSku, productionSession: sessionId! }, 1, 1);
     const id = page.items[0]?.id;
     return id == null ? null : db.detail(id);
-  }, [sku, sessionId, savedTick, refresh], false);
+  }, [measurementSku, sessionId, savedTick, refresh], false);
 
   const stats = useQuery(connected && !!sku && !!sessionId,
     () => db.stats({ productCode: sku!, productionSession: sessionId! }), [sku, sessionId, savedTick, refresh], false);
   const recent = useQuery(connected, () => db.list({}, recentPage, RECENT_PAGE_SIZE), [recentPage, savedTick, refresh]);
-  const chart = useQuery(connected && !!sku, () => db.list({ productCode: sku! }, 1, CHART_SIZE), [sku, sessionId, savedTick, refresh], false);
+  const chart = useQuery(connected, () => db.list({ productCode: measurementSku }, 1, CHART_SIZE), [measurementSku, sessionId, savedTick, refresh], false);
 
-  // Chart parameters follow the newest saved result of this SKU, across all sessions.
+  // Keep the existing chart scope across sessions, for the confirmed SKU or unassigned records.
   const newestId = chart.data?.items[0]?.id;
-  const newest = useQuery(connected && !!sku && newestId != null, () => db.detail(newestId!), [sku, sessionId, newestId], false);
+  const newest = useQuery(connected && newestId != null, () => db.detail(newestId!), [measurementSku, sessionId, newestId], false);
   const current = liveCurrent ?? (savedCurrent.data ? {
     record: savedCurrent.data.record,
     receivedAt: savedCurrent.data.receivedAt,
     plcProductCode: savedCurrent.data.plcProductCode,
     save: { state: "saved" as const, id: savedCurrent.data.id },
   } : undefined);
-  const latestChartRecord = newest.data && newest.data.record.productCode === sku ? newest.data.record : undefined;
+  const latestChartRecord = newest.data && newest.data.record.productCode === measurementSku ? newest.data.record : undefined;
 
   const error = stats.error || recent.error || chart.error || newest.error || savedCurrent.error;
 
