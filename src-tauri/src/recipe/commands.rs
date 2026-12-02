@@ -505,10 +505,7 @@ async fn ensure_drained(plc: &PlcHandle) -> Result<(), String> {
             "Chưa xác minh được cấu trúc dữ liệu PLC. Chưa thể chuyển SKU sản xuất.".into(),
         );
     }
-    if control.data_ready != 0
-        || control.pc_read_done != 0
-        || control.total_count != control.pc_read_count
-    {
+    if control.data_ready != 0 || control.pc_read_done != 0 {
         return Err("PLC còn kết quả chưa được xác nhận hoặc chưa xóa ACK dữ liệu. Chưa thể chuyển SKU sản xuất.".into());
     }
     for index in 0..record::COUNT {
