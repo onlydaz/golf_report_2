@@ -54,19 +54,19 @@ function StationEditor({ name, station, disabled, onChange }: {
     </div>
     <Table className="recipe-points" size="small" pagination={false} scroll={{ x: 960 }}
       dataSource={station.points.map((point, index) => ({ ...point, index }))} rowKey="index"
-      rowClassName={row => !active || row.index >= (station.numPoints ?? 0) ? "recipe-point-unused" : ""}
+      rowClassName={() => !active ? "recipe-point-unused" : ""}
       columns={[
         { title: "Điểm đo", key: "point", align: "center", width: 90, render: (_, row) => <span title={`Index ${row.index}`}>P{row.index}</span> },
         ...pointFields.map(field => ({ title: field.title, key: field.key, align: "center" as const,
           render: (_: unknown, row: RecipePoint & { index: number }) => <InputNumber
             aria-label={`${name.toUpperCase()} · P${row.index} · ${field.title}`}
             value={row[field.key]} placeholder="—" step={0.1}
-            disabled={disabled || !active || row.index >= (station.numPoints ?? 0)}
+            disabled={disabled || !active}
             onChange={value => update({ points: station.points.map((point, index) =>
               index === row.index ? { ...point, [field.key]: value } : point) })} />,
         })),
       ]} />
-    <p className="recipe-help">Chỉ nhập thông số tại các điểm đo được sử dụng.</p>
+    <p className="recipe-help">Có thể nhập thông số P0–P9. Số điểm đo xác định số vị trí đo thực tế.</p>
   </div>;
 }
 
