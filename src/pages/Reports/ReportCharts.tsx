@@ -85,7 +85,7 @@ export function QualityCharts({ report, loading, filter, exportPage, ratePage = 
             <Tooltip labelFormatter={(v) => dayjs(String(v)).format("DD/MM/YYYY")}
               formatter={(v) => [`${fmtNum(Number(v))}%`, "Tỷ lệ OK"]} />
             <ReferenceLine y={95} stroke="#94a3b8" strokeDasharray="5 4" label={{ value: "Mục tiêu 95%", position: "insideBottomRight", fontSize: 12 }} />
-            <Line dataKey="rate" type="linear" stroke={colors.primary} strokeWidth={2} connectNulls={false} isAnimationActive={false}
+            <Line dataKey="rate" type="linear" stroke={colors.primary} strokeWidth={2} connectNulls isAnimationActive={false}
               dot={({ cx, cy, value, index }) => value == null ? <g key={index} /> : <circle key={index} cx={cx} cy={cy} r={4} fill={Number(value) < 95 ? colors.ngSolid : colors.okSolid} />}
               activeDot={{ r: 6 }}>
               <LabelList dataKey="rate" position="top" fontSize={11} formatter={(v) => v == null ? "" : `${fmtNum(Number(v), 1)}%`} />
