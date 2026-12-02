@@ -1,6 +1,6 @@
-import pdfMake from "pdfmake/build/pdfmake";
-import pdfFonts from "pdfmake/build/vfs_fonts";
-import type { Content, ContentTable, TableCell, TDocumentDefinitions } from "pdfmake/interfaces";
+import pdfMake from "pdfmake/build/pdfmake.js";
+import pdfFonts from "pdfmake/build/vfs_fonts.js";
+import type { Content, ContentTable, TableCell, TDocumentDefinitions } from "pdfmake/interfaces.js";
 import type ExcelJS from "exceljs";
 import type { StickFilter } from "./db";
 import type { ReportBranding } from "./reportBranding";
@@ -103,7 +103,7 @@ export async function buildReportPdf(filter: StickFilter, onProgress: (count: nu
     info: { title: options.branding.title, author: "New Ocean Group", subject: options.branding.scope },
     images: { logo: options.branding.logo },
     content,
-    footer: (page, pages) => ({
+    footer: (page: number, pages: number) => ({
       text: `New Ocean Group  ·  Trang ${page}/${pages}`,
       alignment: "center", fontSize: 9, color: "#627d98", margin: [32, 10, 32, 0],
     }),

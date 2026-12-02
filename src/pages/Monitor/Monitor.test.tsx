@@ -30,7 +30,7 @@ describe("monitor active SKU", () => {
     vi.mocked(useQuery).mockReturnValue({ data: undefined, loading: false, error: "" });
     vi.mocked(useLive).mockReturnValue(live());
     vi.mocked(useProduction).mockReturnValue(production());
-    vi.mocked(useLiveRecipe).mockReturnValue({ status: undefined, applying: false, setApplying: vi.fn(), draftDirty: false, setDraftDirty: vi.fn() });
+    vi.mocked(useLiveRecipe).mockReturnValue({ applying: false, setApplying: vi.fn(), draftDirty: false, setDraftDirty: vi.fn() });
     vi.mocked(useControl).mockReturnValue({ control: null, lastPoll: null, pollError: null });
   });
 
