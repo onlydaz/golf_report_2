@@ -60,6 +60,8 @@ describe("measurement chart without recipe dependencies", () => {
     r.butt.points[1].attempts[1].pushDist = 4.5;
     expect(render(r)).toContain("<b>3,76–4,50</b>");
     r.butt.pointCount = 1;
+    expect(render(r)).toContain("<b>3,76–4,50</b>");
+    r.butt.points[1].result = 0;
     expect(render(r)).toContain("<b>3,76</b>");
     r.butt.points[0].decideAttempt = 3;
     expect(render(r)).not.toContain("3,76");

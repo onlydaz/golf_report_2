@@ -51,7 +51,7 @@ fn put_station(words: &mut [u16], base: usize, station: &Station) {
     words[base + 3] = station.settle_time.unwrap() as u16; // Already in 100 ms units.
     put_real(words, base + 4, station.load_tol.unwrap()); // g, never kg.
     put_real(words, base + 6, station.bend_tol.unwrap());
-    // NumPoints controls measurement only; all ten configured positions are transferred.
+    // Fixed measurement counts are independent of NumPoints; all ten configured positions are transferred.
     for (i, p) in station.points.iter().enumerate() {
         // Excel: five arrays, each 10 REALs, with the same index for one position.
         for (offset, value) in [
@@ -66,22 +66,6 @@ fn put_station(words: &mut [u16], base: usize, station: &Station) {
             }
         }
     }
-}
-
-/// Recipe storage/encoding supports 10 points; the current result mapping supports only 4 per station.
-pub fn check_result_capacity(recipe: &Recipe) -> Result<(), String> {
-    let limit = crate::plc::registers::record::station::NUM_POINTS as i16;
-    for (name, station) in [
-        ("BUTT", &recipe.stations.butt),
-        ("TIP", &recipe.stations.tip),
-    ] {
-        if station.enabled == Some(1) && station.num_points.is_some_and(|n| n > limit) {
-            return Err(format!(
-                "Chưa cho phép nạp: trạm {name} có hơn {limit} điểm, vượt mapping kết quả đo hiện tại. Cần kỹ thuật viên xác nhận mapping tương ứng."
-            ));
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -178,7 +162,6 @@ pub(super) mod tests {
             }
         }
         assert!(w[256..].iter().all(|&v| v == 0));
-        assert!(check_result_capacity(&recipe).is_err());
     }
 
     #[test]
@@ -217,14 +200,12 @@ pub(super) mod tests {
         assert_eq!(&w[16..18], &[1, 4]);
         assert_eq!(&w[136..138], &[1, 1]);
         assert!(w[256..].iter().all(|&v| v == 0));
-        assert!(check_result_capacity(&recipe).is_ok());
         assert!(recipe.stations.butt.points[9].load.is_some());
         recipe.stations.tip.enabled = Some(0);
         recipe.stations.tip.num_points = Some(10);
         let disabled = encode(&recipe).unwrap();
         assert!(disabled[136..256].iter().all(|&v| v == 0));
         assert!(recipe.stations.tip.points[0].load.is_some());
-        assert!(check_result_capacity(&recipe).is_ok());
         recipe.stations.butt.points[0].bend = Some(f64::NAN);
         assert!(encode(&recipe).is_err());
         recipe = saved_recipe();
@@ -232,10 +213,10 @@ pub(super) mod tests {
         assert!(encode(&recipe).is_err());
         recipe = saved_recipe();
         recipe.stations.butt.num_points = Some(5);
-        assert!(encode(&recipe).is_err());
+        assert!(encode(&recipe).is_ok());
         recipe = saved_recipe();
         recipe.stations.tip.enabled = Some(1);
         recipe.stations.tip.num_points = Some(2);
-        assert!(encode(&recipe).is_err());
+        assert!(encode(&recipe).is_ok());
     }
 }

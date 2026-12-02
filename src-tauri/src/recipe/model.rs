@@ -96,7 +96,7 @@ fn validate_station(s: &Station, name: &str) -> Result<(), String> {
         Some(1) => {}
         _ => return Err(format!("{name}: chọn sử dụng trạm (0 hoặc 1).")),
     }
-    let count = s
+    s
         .num_points
         .filter(|v| (1..=10).contains(v))
         .ok_or_else(|| format!("{name}: số điểm đo phải từ 1 đến 10."))?;
@@ -112,7 +112,7 @@ fn validate_station(s: &Station, name: &str) -> Result<(), String> {
         return Err(format!("{name}: nhập đủ hai dung sai không âm."));
     }
     // Require complete parameters only for measured points; preserve all ten saved positions.
-    for (i, p) in s.points.iter().take(count as usize).enumerate() {
+    for (i, p) in s.points.iter().take(if name == "BUTT" { 4 } else { 1 }).enumerate() {
         if p.pos_linear.is_none() || p.pos_press_fixed.is_none() || p.pos_force.is_none() {
             return Err(format!("{name} · P{}: nhập đủ ba vị trí (mm).", i));
         }
@@ -185,6 +185,16 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn fixed_measurements_require_four_butt_configs_and_one_tip_config() {
+        let mut r = valid_recipe();
+        r.stations.butt.num_points = Some(1);
+        r.stations.tip.num_points = Some(10);
+        r.validate_and_normalize().unwrap();
+        r.stations.butt.points[3] = Point::default();
+        assert!(r.validate_and_normalize().is_err());
+    }
+
+    #[test]
     fn validates_enable_and_counts_without_defaults_or_deleting_unused_values() {
         let mut r = valid_recipe();
         r.stations.butt.points[9] = r.stations.butt.points[0].clone();
@@ -224,12 +234,12 @@ pub(crate) mod tests {
         assert_eq!(r.stations, original);
         assert_eq!(r.stations.tip.points[9].pos_force, Some(29.0));
         r.stations.butt.points[9].load = None;
-        assert!(r.validate_and_normalize().is_err());
+        assert!(r.validate_and_normalize().is_ok());
         r.stations.butt.num_points = Some(9);
         r.validate_and_normalize().unwrap();
         assert_eq!(r.stations.butt.points[9].bend, Some(49.0));
         r.stations.butt.num_points = Some(10);
-        assert!(r.validate_and_normalize().is_err());
+        assert!(r.validate_and_normalize().is_ok());
     }
 
     #[test]

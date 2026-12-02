@@ -6,7 +6,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import PageHeader from "../../components/PageHeader";
 import { logLoadFailure } from "../../lib/logging";
 import { ResultTag } from "../../components/Result";
-import { attemptCount, decidingAttempt, measuredPoints, stationOf, type StationKey } from "../../components/stick";
+import { attemptCount, decidingAttempt, stationPoints, stationOf, type StationKey } from "../../components/stick";
 import { db, errorText } from "../../lib/db";
 import { PLC_LOAD_SOURCE, fmtDateTime, fmtKg, fmtNum } from "../../lib/format";
 import type { Attempt, Point, StickRecord } from "../../lib/plc";
@@ -33,14 +33,14 @@ function Attempts({ point }: { point: Point }) {
 
 function StationCard({ record, station }: { record: StickRecord; station: StationKey }) {
   const s = stationOf(record, station);
-  const rows = measuredPoints(s).map((p, i) => ({ ...p, n: i + 1 }));
+  const rows = stationPoints(s, station).map((p, i) => ({ ...p, n: i + 1 }));
   const columns: ColumnsType<PointRow> = [
     { title: "Điểm", dataIndex: "n", render: (n) => `P${n}`, width: 80 },
-    { title: "Vị trí đo (mm)", dataIndex: "position", render: (v) => fmtNum(v), width: 140 },
-    { title: "Kết quả", dataIndex: "result", render: (v) => <ResultTag value={v} />, width: 100 },
-    { title: "Số lượt đo", render: (_, p) => attemptCount(p), width: 115 },
+    { title: "Vị trí đo (mm)", dataIndex: "position", render: (v, p) => p.skipped ? "—" : fmtNum(v), width: 140 },
+    { title: "Kết quả", dataIndex: "result", render: (v, p) => <ResultTag value={v} skipped={p.skipped} />, width: 100 },
+    { title: "Số lượt đo", render: (_, p) => p.skipped ? "—" : attemptCount(p), width: 115 },
     { title: "Lượt quyết định", render: (_, p) => decidingAttempt(p) ? p.decideAttempt : "—", width: 150 },
-    { title: "Số lần đo lại", render: (_, p) => Math.max(0, attemptCount(p) - 1), width: 130 },
+    { title: "Số lần đo lại", render: (_, p) => p.skipped ? "—" : Math.max(0, attemptCount(p) - 1), width: 130 },
     { title: "Lực đè thực tế lượt quyết định (kg)", render: (_, p) => fmtNum(decidingAttempt(p)?.pushDist, 2), width: 260 },
     { title: "Độ cong quyết định (mm)", render: (_, p) => fmtNum(decidingAttempt(p)?.bend), width: 210 },
   ];
@@ -48,7 +48,7 @@ function StationCard({ record, station }: { record: StickRecord; station: Statio
     <dl className="measurement-station-summary">
       <div title={PLC_LOAD_SOURCE}><dt>Lực đè cài đặt</dt><dd>{fmtKg(s.load)} kg</dd></div>
       <div><dt>Kết quả</dt><dd><ResultTag value={s.result} /></dd></div>
-      <div><dt>Số điểm đo</dt><dd>{s.pointCount}</dd></div>
+      <div><dt>Số điểm đo</dt><dd>{station === "BUTT" ? 4 : 1}</dd></div>
       <div><dt>Điểm NG</dt><dd>{s.ngPoint > 0 ? `P${s.ngPoint}` : "—"}</dd></div>
     </dl>
     <Table<PointRow> className="measurement-points" rowKey="n" pagination={false}

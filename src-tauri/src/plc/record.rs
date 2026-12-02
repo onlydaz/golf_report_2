@@ -18,12 +18,14 @@ pub struct Attempt {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Point {
+    /// Derived from BUTT P1 NG; never encoded as an NG result.
+    pub skipped: bool,
     /// 0 not measured, 1 OK, 2 NG.
     pub result: i16,
     pub attempt_count: i16,
     pub decide_attempt: i16,
     /// mm
-    pub position: f32,
+    pub position: Option<f32>,
     pub attempts: Vec<Attempt>,
 }
 
@@ -66,11 +68,15 @@ pub struct StickRecord {
 }
 
 fn decode_point(w: &[u16], base: u16) -> Point {
+    if int(w, base + point::RESULT) == 0 {
+        return Point { skipped: false, result: 0, attempt_count: 0, decide_attempt: 0, position: None, attempts: vec![] };
+    }
     Point {
+        skipped: false,
         result: int(w, base + point::RESULT),
         attempt_count: int(w, base + point::ATTEMPT_COUNT),
         decide_attempt: int(w, base + point::DECIDE_ATTEMPT),
-        position: real(w, base + point::POSITION),
+        position: Some(real(w, base + point::POSITION)),
         attempts: (1..=point::NUM_ATTEMPTS)
             .map(|k| {
                 let a = base + point::attempt(k);
@@ -84,14 +90,23 @@ fn decode_point(w: &[u16], base: u16) -> Point {
 }
 
 /// BUTT and TIP share the same layout.
-fn decode_station(w: &[u16], base: u16) -> Station {
+fn decode_station(w: &[u16], base: u16, count: u16) -> Station {
+    let skip_rest = base == reg::BUTT && int(w, base + station::point(1) + point::RESULT) == 2;
     Station {
         result: int(w, base + station::RESULT),
-        point_count: int(w, base + station::POINT_COUNT),
-        ng_point: int(w, base + station::NG_POINT),
+        point_count: count as i16,
+        ng_point: (1..=count)
+            .find(|&n| int(w, base + station::point(n) + point::RESULT) == 2)
+            .unwrap_or(0) as i16,
         load: real(w, base + station::LOAD),
-        points: (1..=station::NUM_POINTS)
-            .map(|n| decode_point(w, base + station::point(n)))
+        points: (1..=count)
+            .map(|n| {
+                if skip_rest && n > 1 {
+                    Point { skipped: true, result: 0, attempt_count: 0, decide_attempt: 0, position: None, attempts: vec![] }
+                } else {
+                    decode_point(w, base + station::point(n))
+                }
+            })
             .collect(),
     }
 }
@@ -116,8 +131,8 @@ impl StickRecord {
             product_code: ascii(w, reg::PRODUCT_CODE, reg::PRODUCT_CODE_LEN),
             overall_result: int(w, reg::OVERALL_RESULT),
             record_seq: dint(w, reg::RECORD_SEQ),
-            butt: decode_station(w, reg::BUTT),
-            tip: decode_station(w, reg::TIP),
+            butt: decode_station(w, reg::BUTT, 4),
+            tip: decode_station(w, reg::TIP, 1),
             raw: w[..reg::LEN as usize].to_vec(),
         })
     }
@@ -134,6 +149,38 @@ mod tests {
     }
 
     #[test]
+    fn fixed_slots_ignore_counts_and_discard_stale_skipped_measurements() {
+        let mut w = vec![0; reg::LEN as usize];
+        for (base, count) in [(reg::BUTT, 1), (reg::TIP, 4)] {
+            w[(base + station::POINT_COUNT) as usize] = count;
+            for n in 1..=4 {
+                let p = base + station::point(n);
+                w[(p + point::RESULT) as usize] = if n == 1 { 2 } else { 1 };
+                w[(p + point::ATTEMPT_COUNT) as usize] = 1;
+                w[(p + point::DECIDE_ATTEMPT) as usize] = 1;
+                put_real(&mut w, p + point::POSITION, 99.0);
+                put_real(&mut w, p + point::attempt(1) + attempt::BEND, 123.0);
+            }
+        }
+        let r = StickRecord::decode(&w).unwrap();
+        assert_eq!(r.raw, w);
+        assert_eq!((r.butt.point_count, r.tip.point_count), (4, 1));
+        assert_eq!((r.butt.points.len(), r.tip.points.len()), (4, 1));
+        assert_eq!(r.butt.points[0].result, 2);
+        for p in &r.butt.points[1..] {
+            assert!(p.skipped);
+            assert_eq!((p.result, p.attempt_count, p.decide_attempt), (0, 0, 0));
+            assert!(p.attempts.is_empty());
+        }
+        w[(reg::BUTT + station::point(1) + point::RESULT) as usize] = 1;
+        w[(reg::BUTT + station::point(3) + point::RESULT) as usize] = 2;
+        let r = StickRecord::decode(&w).unwrap();
+        assert_eq!(r.butt.points.iter().map(|p| p.result).collect::<Vec<_>>(), [1, 1, 2, 1]);
+        assert!(r.butt.points.iter().all(|p| !p.skipped));
+        assert_eq!(r.butt.points[3].attempts[0].bend, 123.0);
+    }
+
+    #[test]
     fn decode_record() {
         let mut w = vec![0u16; reg::LEN as usize];
         w[reg::VERSION as usize] = 1;
@@ -145,6 +192,8 @@ mod tests {
         w[reg::PRODUCT_CODE as usize + 2] = u16::from_le_bytes(*b"PI");
         w[reg::OVERALL_RESULT as usize] = 2;
         w[reg::RECORD_SEQ as usize] = 7;
+        w[(reg::BUTT + station::point(1) + point::RESULT) as usize] = 1;
+        w[(reg::BUTT + station::point(4) + point::RESULT) as usize] = 1;
         put_real(&mut w, reg::BUTT + station::LOAD, 150.0);
         put_real(&mut w, reg::BUTT + station::point(1) + point::POSITION, 100.5);
         put_real(
@@ -165,10 +214,11 @@ mod tests {
         assert_eq!(r.record_seq, 7);
         assert_eq!(r.butt.load, 150.0);
         assert_eq!(r.butt.points.len(), 4);
-        assert_eq!(r.butt.points[0].position, 100.5);
+        assert_eq!(r.butt.points[0].position, Some(100.5));
         assert_eq!(r.butt.points[3].attempts[3].bend, -0.25);
         assert_eq!(r.tip.result, 1);
-        assert_eq!(r.tip.points[2].decide_attempt, 3);
+        assert_eq!(r.tip.points.len(), 1);
+        assert_eq!((r.butt.point_count, r.tip.point_count), (4, 1));
         assert!(StickRecord::decode(&w[..239]).is_none());
     }
 }

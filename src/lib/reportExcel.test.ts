@@ -9,14 +9,25 @@ const stick = (id: number): StickRow => ({ id, receivedAt: "2026-11-26T03:00:00Z
   buttBends: [null, null, null, null], tipBends: [null, null, null, null] });
 const batch = (): ExportBatch => ({ maxId: 2, nextId: null, sticks: [stick(1), stick(2)],
   points: [1, 2].flatMap((id) => ["BUTT", "TIP"].map((station) => ({ stickId: id, productCode: "=SKU", stickNo: 7,
-    station, pointNo: station === "TIP" ? 4 : 1, positionMm: 0, result: 2, attemptCount: 2, decideAttempt: 2 }))),
+    station, pointNo: 1, positionMm: 0, result: 2, attemptCount: 2, decideAttempt: 2 }))),
   attempts: [1, 2].flatMap((id) => ["BUTT", "TIP"].flatMap((station) => [1, 2].map((attemptNo) => ({ stickId: id, productCode: "=SKU", stickNo: 7,
-    station, pointNo: station === "TIP" ? 4 : 1, attemptNo, pushDistMm: 10.123456789, bendMm: attemptNo === 1 ? 0 : -0.25 })))),
+    station, pointNo: 1, attemptNo, pushDistMm: 10.123456789, bendMm: attemptNo === 1 ? 0 : -0.25 })))),
 });
 
 afterEach(() => vi.restoreAllMocks());
 describe("V2 workbook", () => {
-  it("round-trips numeric values, real TIP P4 attempts, nulls, styles and text SKU", async () => {
+  it("exports skipped slots with dashes, without NG or invented attempts", () => {
+    const book = createReportWorkbook();
+    appendExportBatch(book, { ...batch(), points: [{ stickId: 1, productCode: "SKU", stickNo: 1,
+      station: "BUTT", pointNo: 2, positionMm: null, result: 0, attemptCount: 0, decideAttempt: 0, skipped: true }], attempts: [] });
+    const [, points, attempts] = book.worksheets;
+    expect(points.getCell("F2").value).toBe("—");
+    expect(points.getCell("G2").value).toBe("SKIPPED");
+    expect(points.getCell("H2").value).toBe("—");
+    expect(points.getCell("I2").value).toBe("—");
+    expect(attempts.rowCount).toBe(1);
+  });
+  it("round-trips numeric values, TIP P1 attempts, nulls, styles and text SKU", async () => {
     const book = createReportWorkbook();
     const data = batch();
     const before = JSON.stringify(data);
@@ -37,7 +48,7 @@ describe("V2 workbook", () => {
     expect(s.getCell("B2").value).toBe("=SKU");
     expect(s.getCell("B2").type).toBe(ExcelJS.ValueType.String);
     expect(p.getCell("F2").value).toBe(0);
-    expect(p.getCell("E3").value).toBe(4);
+    expect(p.getCell("E3").value).toBe(1);
     expect(a.getCell("G2").value).toBe(10.123456789);
     expect(a.getCell("G1").value).toBe("Lực đè thực tế (kg)");
     expect(a.getCell("H3").value).toBe(-0.25);

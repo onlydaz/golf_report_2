@@ -9,6 +9,22 @@ use sqlx::{FromRow, PgPool, Postgres, QueryBuilder};
 
 use crate::plc::record::StickRecord;
 
+/// Logical slots also cover older records with missing BUTT rows or surplus TIP rows.
+/// Skipped slots have no measurements; the database schema and raw words stay unchanged.
+pub(super) const POINTS_CTE: &str = "WITH measurement_points AS (
+    SELECT s.id AS stick_id, v.station, v.point_no,
+        CASE WHEN k.skipped THEN 0 ELSE COALESCE(p.result, 0) END::int2 AS result,
+        CASE WHEN k.skipped THEN 0 ELSE COALESCE(p.attempt_count, 0) END::int2 AS attempt_count,
+        CASE WHEN k.skipped THEN 0 ELSE COALESCE(p.decide_attempt, 0) END::int2 AS decide_attempt,
+        CASE WHEN k.skipped OR COALESCE(p.result, 0) = 0 THEN NULL ELSE p.position_mm END AS position_mm,
+        k.skipped
+    FROM stick s
+    CROSS JOIN (VALUES ('BUTT', 1::int2), ('BUTT', 2::int2), ('BUTT', 3::int2), ('BUTT', 4::int2), ('TIP', 1::int2)) v(station, point_no)
+    LEFT JOIN point_result p ON p.stick_id = s.id AND p.station = v.station AND p.point_no = v.point_no
+    LEFT JOIN point_result p1 ON p1.stick_id = s.id AND p1.station = 'BUTT' AND p1.point_no = 1
+    CROSS JOIN LATERAL (SELECT v.station = 'BUTT' AND v.point_no > 1 AND COALESCE(p1.result, 0) = 2 AS skipped) k
+) ";
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct StickFilter {
@@ -136,12 +152,13 @@ pub async fn stick_list(
     let mut items: Vec<StickRow> = qb.build_query_as().fetch_all(pool).await?;
 
     let ids: Vec<i64> = items.iter().map(|r| r.id).collect();
-    let bends: Vec<(i64, String, i16, Option<f32>)> = sqlx::query_as(
-        "SELECT stick_id, station, point_no, bend_mm FROM point_decided WHERE stick_id = ANY($1)",
-    )
-    .bind(&ids)
-    .fetch_all(pool)
-    .await?;
+    let bends: Vec<(i64, String, i16, Option<f32>)> = QueryBuilder::new(POINTS_CTE)
+        .push("SELECT p.stick_id, p.station, p.point_no, a.bend_mm
+         FROM measurement_points p LEFT JOIN attempt a ON a.stick_id = p.stick_id
+         AND a.station = p.station AND a.point_no = p.point_no AND a.attempt_no = p.decide_attempt
+         AND a.attempt_no <= p.attempt_count AND p.result IN (1, 2)
+         WHERE p.stick_id = ANY(")
+        .push_bind(&ids).push(")").build_query_as().fetch_all(pool).await?;
     let mut by_id: HashMap<i64, &mut StickRow> = items.iter_mut().map(|r| (r.id, r)).collect();
     for (id, station, point_no, bend) in bends {
         let Some(row) = by_id.get_mut(&id) else { continue };

@@ -51,16 +51,32 @@ function pdfCell(cell: ExcelJS.Cell, rowSpan = 1): TableCell {
 function pdfTable(sheet: ExcelJS.Worksheet): ContentTable {
   const header = reportHeaderRow(sheet);
   const columns = sheet.columnCount;
+  const isAttempts = sheet.name === "Lượt đo";
+  const isPoints = sheet.name === "Điểm đo";
+  const hasMeasurementRows = isAttempts || isPoints;
+  const rows: number[] = [];
+  if (hasMeasurementRows) {
+    // Attempt number (Lượt đo) or attempt count (Điểm đo) identifies an actual measurement row.
+    // Styled/merged empty rows reserve no space in either table.
+    sheet.eachRow({ includeEmpty: false }, (row, number) => {
+      const attempt = row.getCell(isAttempts ? 6 : 8).value;
+      if (number === header || (number > header && typeof attempt === "number" && attempt > 0)) {
+        rows.push(number);
+      }
+    });
+  } else {
+    for (let row = header; row <= sheet.rowCount; row++) rows.push(row);
+  }
   const body: TableCell[][] = [];
-  for (let row = header; row <= sheet.rowCount; row++) {
+  for (const [index, row] of rows.entries()) {
     body.push(Array.from({ length: columns }, (_, column): TableCell => {
       const cell = sheet.getCell(row, column + 1);
       // Use Excel's actual merge identity, never group rows by repeated values.
       if (cell.isMerged && cell.master.address !== cell.address) return {};
       let rowSpan = 1;
       if (cell.isMerged) {
-        while (row + rowSpan <= sheet.rowCount
-          && sheet.getCell(row + rowSpan, column + 1).master.address === cell.address) rowSpan++;
+        while (index + rowSpan < rows.length
+          && sheet.getCell(rows[index + rowSpan], column + 1).master.address === cell.address) rowSpan++;
       }
       return pdfCell(cell, rowSpan);
     }));
@@ -70,7 +86,10 @@ function pdfTable(sheet: ExcelJS.Worksheet): ContentTable {
   return {
     fontSize: 9,
     table: {
-      headerRows: 1, keepWithHeaderRows: body.length > 1 ? 1 : 0, dontBreakRows: true,
+      headerRows: 1, keepWithHeaderRows: body.length > 1 ? 1 : 0,
+      // Let PDF lay out spanning measurement cells without unbreakable-row height reservations.
+      dontBreakRows: !hasMeasurementRows,
+      ...(hasMeasurementRows ? { heights: "auto" as const } : {}),
       widths: widths.map(width => width / totalWidth * (CONTENT_WIDTH - columns * 10)),
       body,
     },
@@ -85,7 +104,7 @@ function pdfTable(sheet: ExcelJS.Worksheet): ContentTable {
 
 export async function buildReportPdf(filter: StickFilter, onProgress: (count: number) => void,
   options: ReportExportOptions & { branding: ReportBranding }) {
-  const result = await buildReportWorkbook(filter, onProgress, options);
+  const result = await buildReportWorkbook(filter, onProgress, options, { measuredPointsOnly: true });
   if (!result) return null;
   const content: Content[] = [];
   for (const sheet of result.book.worksheets.slice(0, 3)) {

@@ -36,8 +36,10 @@ const pointColumns: ColumnsType<PointSummary> = [
   { title: "Lực đè thực tế TB (kg)", dataIndex: "pushDistMm", render: (v) => fmtNum(v) },
   { title: "Độ cong TB (mm)", dataIndex: "bendMm", render: (v) => fmtNum(v) },
   { title: "Số mẫu quyết định", dataIndex: "samples", render: fmtInt },
+  { title: "Tổng điểm", dataIndex: "points", render: fmtInt },
   { title: "OK", dataIndex: "ok", render: fmtInt },
   { title: "NG", dataIndex: "ng", render: fmtInt },
+  { title: "SKIPPED", dataIndex: "skipped", render: fmtInt },
 ];
 
 const measurementColumns: ColumnsType<StickRow> = [

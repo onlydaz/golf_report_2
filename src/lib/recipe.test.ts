@@ -57,6 +57,14 @@ describe("recipe catalog and copying", () => {
 });
 
 describe("recipe validation and editing", () => {
+  it("requires four BUTT configurations and only one TIP configuration regardless of NumPoints", () => {
+    const r = valid();
+    r.stations.butt.numPoints = 1;
+    r.stations.tip.numPoints = 10;
+    expect(recipeErrors(r)).toEqual([]);
+    r.stations.butt.points[3] = emptyPoint();
+    expect(recipeErrors(r).length).toBeGreaterThan(0);
+  });
   it("requires explicit Enable and used parameters without filling defaults", () => {
     const r = valid();
     expect(recipeErrors(r)).toEqual([]);
@@ -81,7 +89,7 @@ describe("recipe validation and editing", () => {
     expect(recipeErrors(r)).toEqual([]);
     expect(JSON.stringify(r)).toBe(original);
     r.stations.butt.points[9].load = null;
-    expect(recipeErrors(r).length).toBeGreaterThan(0);
+    expect(recipeErrors(r)).toEqual([]);
     r.stations.butt.numPoints = 9;
     expect(recipeErrors(r)).toEqual([]);
     expect(r.stations.butt.points[9].bend).toBe(49);
@@ -137,7 +145,7 @@ describe("recipe PLC transfer", () => {
     expect(recipeApplyBlockReason(incomplete, false, true, true, false)).not.toBeNull();
   });
 
-  it("allows 1-4 points on either station but blocks applying valid 5-10 point recipes", () => {
+  it("accepts Recipe NumPoints independently of the fixed result counts", () => {
     for (const station of ["butt", "tip"] as const) {
       for (const count of [1, 2, 3, 4, 5, 10]) {
         const r = saved();
@@ -145,8 +153,7 @@ describe("recipe PLC transfer", () => {
           points: Array.from({ length: 10 }, () => ({ ...r.stations.butt.points[0] })) };
         expect(recipeErrors(r)).toEqual([]);
         const blocked = recipeApplyBlockReason(r, false, true, true, false);
-        if (count <= 4) expect(blocked).toBeNull();
-        else expect(blocked).toContain("mapping");
+        expect(blocked).toBeNull();
       }
     }
     const r = saved();

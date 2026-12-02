@@ -15,6 +15,8 @@ React, TypeScript, Vite, Ant Design, Recharts; Tauri 2, Rust, Tokio, SQLx và Po
 - **Công thức đo:** Admin thiết lập/lưu; Operator xem, chọn khách hàng/SKU và nạp bản đã lưu khi đủ điều kiện an toàn.
 - **Tài khoản:** đăng nhập, đổi mật khẩu; Admin tạo, sửa tên, khóa/mở khóa và đặt lại mật khẩu Operator.
 
+Kết quả đo luôn có **BUTT P1–P4 + TIP P1**, không phụ thuộc trường Số điểm đo của Recipe. Khi BUTT P1 NG, P2–P4 hiển thị **SKIPPED**, các giá trị là `—`; không lưu lượt đo giả và không tính SKIPPED thành NG. Nếu P1 OK, giữ kết quả thực tế của P2–P4. Mapping thanh ghi, các index cấu hình Recipe và cấu trúc database giữ nguyên.
+
 ## 3. Yêu cầu môi trường
 
 Máy phát triển cần Git, Node.js 22 từ 22.12 hoặc Node.js 24, npm và Rust stable qua rustup. Cần PostgreSQL cục bộ hoặc trên máy khác.

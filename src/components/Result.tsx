@@ -5,8 +5,8 @@ export const resultLabel = (v: ResultCode | null | undefined) => (v === 1 ? "OK"
 const tone = (v: ResultCode | null | undefined) => (v === 1 ? "ok" : v === 2 ? "ng" : "none");
 
 /** 0 / null not measured, 1 OK, 2 NG. */
-export function ResultTag({ value }: { value: ResultCode | null | undefined }) {
-  return <Tag color={value === 1 ? "green" : value === 2 ? "red" : "default"}>{resultLabel(value)}</Tag>;
+export function ResultTag({ value, skipped }: { value: ResultCode | null | undefined; skipped?: boolean }) {
+  return <Tag color={value === 1 ? "green" : value === 2 ? "red" : "default"}>{skipped ? "SKIPPED" : resultLabel(value)}</Tag>;
 }
 
 /** BUTT / TIP / OVERALL tiles of one stick. */

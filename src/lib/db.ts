@@ -103,7 +103,7 @@ export interface PointSummary {
   station: string; pointNo: number; positionMin: number | null; positionMax: number | null;
   /** loadG: mean PLC setpoint Load in g; pushDistMm: mean actual load in kg (legacy name). */
   loadG: number | null; pushDistMm: number | null; bendMm: number | null;
-  samples: number; points: number; ok: number; ng: number;
+  samples: number; points: number; ok: number; ng: number; skipped?: number;
 }
 
 export interface ReportSummary {
@@ -122,7 +122,7 @@ export interface ReportSummary {
 
 export interface ExportPoint {
   stickId: number; productCode: string; stickNo: number; station: string; pointNo: number;
-  positionMm: number | null; result: number; attemptCount: number; decideAttempt: number;
+  positionMm: number | null; result: number; attemptCount: number; decideAttempt: number; skipped?: boolean;
 }
 export interface ExportAttempt {
   stickId: number; productCode: string; stickNo: number; station: string; pointNo: number;

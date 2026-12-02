@@ -62,13 +62,14 @@ async fn insert_station(
     .bind(id)
     .bind(name)
     .bind(s.result)
-    .bind(s.point_count)
+    .bind(if name == "BUTT" { 4i16 } else { 1i16 })
     .bind(s.ng_point)
     .bind(s.load)
     .execute(&mut **tx)
     .await?;
 
-    for (p_no, p) in (1i16..).zip(s.points.iter().take(measured(s.point_count))) {
+    for (p_no, p) in (1i16..).zip(s.points.iter().take(if name == "BUTT" { 4 } else { 1 })) {
+        if p.skipped || !matches!(p.result, 1 | 2) { continue; }
         sqlx::query(
             "INSERT INTO point_result (stick_id, station, point_no, result, attempt_count, \
                                        decide_attempt, position_mm) \
@@ -139,7 +140,12 @@ mod tests {
         w[(reg::BUTT + station::POINT_COUNT) as usize] = 2;
         w[(reg::BUTT + station::point(1) + point::ATTEMPT_COUNT) as usize] = 3;
         w[(reg::BUTT + station::point(2) + point::ATTEMPT_COUNT) as usize] = 1;
-        w[(reg::TIP + station::POINT_COUNT) as usize] = 9; // out of range -> clamped to 4
+        w[(reg::TIP + station::POINT_COUNT) as usize] = 9; // ignored: TIP always has one logical slot
+        for (base, count) in [(reg::BUTT, 4), (reg::TIP, 1)] {
+            for n in 1..=count {
+                w[(base + station::point(n) + point::RESULT) as usize] = 1;
+            }
+        }
         let r = StickRecord::decode(&w).unwrap();
 
         let id = save_record(&pool, &r).await.unwrap();
@@ -149,7 +155,7 @@ mod tests {
         };
         assert_eq!(count("SELECT count(*) FROM stick WHERE id = $1").await, 1);
         assert_eq!(count("SELECT count(*) FROM station_result WHERE stick_id = $1").await, 2);
-        assert_eq!(count("SELECT count(*) FROM point_result WHERE stick_id = $1").await, 2 + 4);
+        assert_eq!(count("SELECT count(*) FROM point_result WHERE stick_id = $1").await, 4 + 1);
         assert_eq!(count("SELECT count(*) FROM attempt WHERE stick_id = $1").await, 3 + 1);
         assert_eq!(
             count("SELECT octet_length(raw_words)::bigint FROM stick WHERE id = $1").await,

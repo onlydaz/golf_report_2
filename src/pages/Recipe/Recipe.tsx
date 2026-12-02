@@ -66,7 +66,7 @@ function StationEditor({ name, station, disabled, onChange }: {
               index === row.index ? { ...point, [field.key]: value } : point) })} />,
         })),
       ]} />
-    <p className="recipe-help">Có thể nhập thông số P0–P9. Số điểm đo xác định số vị trí đo thực tế.</p>
+    <p className="recipe-help">BUTT đo cố định 4 điểm, TIP đo cố định 1 điểm, không phụ thuộc Số điểm đo. Các hàng P0–P9 là index cấu hình PLC; index 0 tương ứng kết quả P1.</p>
   </div>;
 }
 

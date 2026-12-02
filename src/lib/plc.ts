@@ -89,11 +89,12 @@ export interface Attempt {
 }
 
 export interface Point {
+  skipped?: boolean;
   /** 0 not measured, 1 OK, 2 NG */
   result: number;
   attemptCount: number;
   decideAttempt: number;
-  /** mm */ position: number;
+  /** mm; null for a point without a measurement. */ position: number | null;
   attempts: Attempt[];
 }
 

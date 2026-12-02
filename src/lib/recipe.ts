@@ -77,9 +77,6 @@ export function recipeApplyBlockReason(recipe: Recipe | undefined, dirty: boolea
   if (!recipe?.configured || recipe.recipeRev <= 0) return "Công thức chưa được thiết lập và lưu.";
   if (dirty) return "Cần lưu các thay đổi trước khi nạp PLC.";
   if (recipeErrors(recipe).length) return "Công thức đã lưu chưa hợp lệ.";
-  if (Object.values(recipe.stations).some(s => s.enabled === 1 && (s.numPoints ?? 0) > 4)) {
-    return "Chưa cho phép nạp quá 4 điểm mỗi trạm theo mapping kết quả đo hiện tại; cần kỹ thuật viên xác nhận mapping tương ứng.";
-  }
   return null;
 }
 
@@ -121,7 +118,7 @@ export function recipeErrors(recipe: Recipe): string[] {
     if (!real(s.loadTol) || s.loadTol! < 0 || !real(s.bendTol) || s.bendTol! < 0) {
       errors.push(`${label}: nhập đủ hai dung sai không âm.`);
     }
-    s.points.slice(0, s.numPoints ?? 0).forEach((p, i) => {
+    s.points.slice(0, name === "butt" ? 4 : 1).forEach((p, i) => {
       if (![p.posLinear, p.posPressFixed, p.posForce].every(real)) errors.push(`${label} · P${i}: nhập đủ ba vị trí (mm).`);
       if (![p.load, p.bend].every(v => real(v) && Math.fround(v!) > 0)) errors.push(`${label} · P${i}: lực đè và độ cong phải lớn hơn 0 (REAL 32 bit).`);
     });

@@ -187,5 +187,5 @@ fn invalid_or_unsupported_saved_recipe_is_rejected_before_any_write() {
     assert!(transfer.prepare(&recipe).is_err());
     recipe = saved_recipe();
     recipe.stations.butt.num_points = Some(5);
-    assert!(transfer.prepare(&recipe).is_err());
+    assert!(transfer.prepare(&recipe).is_ok());
 }

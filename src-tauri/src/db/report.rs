@@ -3,8 +3,14 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::{FromRow, PgPool, Postgres, QueryBuilder};
 
-use super::query::{JOIN_STATIONS, StickFilter, StickRow, StickStats, push_filter};
+use super::query::{JOIN_STATIONS, StickFilter, StickRow, StickStats, push_filter, POINTS_CTE};
 use crate::config::StationSettings;
+
+fn point_query(sql: &'static str) -> QueryBuilder<Postgres> {
+    let mut qb = QueryBuilder::new(POINTS_CTE);
+    qb.push(sql);
+    qb
+}
 
 #[derive(Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +45,7 @@ pub struct PointSummary {
     points: i64,
     ok: i64,
     ng: i64,
+    skipped: i64,
 }
 
 #[derive(Serialize, FromRow)]
@@ -94,9 +101,9 @@ pub async fn summary(
     push_filter(&mut qb, f);
     let stats = qb.build_query_as().fetch_one(&mut *tx).await?;
 
-    let mut qb = QueryBuilder::new("SELECT count(*) FROM stick s");
+    let mut qb = point_query("SELECT count(*) FROM stick s");
     push_filter(&mut qb, f);
-    qb.push(" AND EXISTS (SELECT 1 FROM point_result p WHERE p.stick_id = s.id AND p.attempt_count >= 2)");
+    qb.push(" AND EXISTS (SELECT 1 FROM measurement_points p WHERE p.stick_id = s.id AND p.attempt_count >= 2 AND p.result IN (1, 2))");
     let retested = qb.build_query_scalar().fetch_one(&mut *tx).await?;
 
     let mut qb = QueryBuilder::<Postgres>::new("SELECT to_char(s.received_at AT TIME ZONE ");
@@ -123,7 +130,7 @@ pub async fn summary(
 
     // One row per point, left joined to exactly its deciding attempt. Counts never fan out.
     // Averages ignore non-finite values, not zero; load is sampled only when a decision exists.
-    let mut qb = QueryBuilder::new(
+    let mut qb = point_query(
         "SELECT p.station, p.point_no, \
          min(p.position_mm::float8) FILTER (WHERE p.position_mm > '-Infinity'::real AND p.position_mm < 'Infinity'::real) AS position_min, \
          max(p.position_mm::float8) FILTER (WHERE p.position_mm > '-Infinity'::real AND p.position_mm < 'Infinity'::real) AS position_max, \
@@ -131,11 +138,11 @@ pub async fn summary(
          avg(a.push_dist_mm::float8) FILTER (WHERE a.push_dist_mm > '-Infinity'::real AND a.push_dist_mm < 'Infinity'::real) AS push_dist_mm, \
          avg(a.bend_mm::float8) FILTER (WHERE a.bend_mm > '-Infinity'::real AND a.bend_mm < 'Infinity'::real) AS bend_mm, \
          count(a.attempt_no) AS samples, count(*) AS points, \
-         count(*) FILTER (WHERE p.result = 1) AS ok, count(*) FILTER (WHERE p.result = 2) AS ng \
-         FROM stick s JOIN point_result p ON p.stick_id = s.id \
+         count(*) FILTER (WHERE p.result = 1) AS ok, count(*) FILTER (WHERE p.result = 2) AS ng, count(*) FILTER (WHERE p.skipped) AS skipped \
+         FROM stick s JOIN measurement_points p ON p.stick_id = s.id \
          JOIN station_result r ON r.stick_id = p.stick_id AND r.station = p.station \
          LEFT JOIN attempt a ON a.stick_id = p.stick_id AND a.station = p.station \
-             AND a.point_no = p.point_no AND a.attempt_no = p.decide_attempt",
+             AND a.point_no = p.point_no AND a.attempt_no = p.decide_attempt AND a.attempt_no <= p.attempt_count AND p.result IN (1, 2)",
     );
     push_filter(&mut qb, f);
     qb.push(" GROUP BY p.station, p.point_no ORDER BY p.station, p.point_no");
@@ -143,12 +150,12 @@ pub async fn summary(
 
     // Use actual attempts, including retries, rather than histogram bin midpoints.
     // GROUPING SETS computes the pooled sample deviation directly (not an average of deviations).
-    let mut qb = QueryBuilder::new(
+    let mut qb = point_query(
         "SELECT COALESCE(a.point_no, 0)::int2 AS point_no, count(*) AS count, \
          avg(a.bend_mm::float8) AS mean, stddev_samp(a.bend_mm::float8) AS sample_std_dev \
-         FROM stick s JOIN point_result p ON p.stick_id = s.id \
+         FROM stick s JOIN measurement_points p ON p.stick_id = s.id \
          JOIN station_result r ON r.stick_id = p.stick_id AND r.station = p.station \
-         JOIN attempt a ON a.stick_id = p.stick_id AND a.station = p.station AND a.point_no = p.point_no",
+         JOIN attempt a ON a.stick_id = p.stick_id AND a.station = p.station AND a.point_no = p.point_no AND a.attempt_no <= p.attempt_count AND p.result IN (1, 2)",
     );
     push_filter(&mut qb, f);
     qb.push(" AND a.station = 'BUTT' AND a.bend_mm > '-Infinity'::real AND a.bend_mm < 'Infinity'::real \
@@ -164,20 +171,20 @@ pub async fn summary(
     let mut histogram = Vec::new();
     if let Some([lo, hi]) = histogram_limits {
         // 0 below, 1..12 within limits, 13 above. Both limits are inclusive.
-        let mut qb = QueryBuilder::new("SELECT a.point_no, CASE WHEN a.bend_mm < ");
+        let mut qb = point_query("SELECT a.point_no, CASE WHEN a.bend_mm < ");
         qb.push_bind(lo).push(" THEN 0 WHEN a.bend_mm > ").push_bind(hi)
             .push(" THEN 13 ELSE LEAST(12, width_bucket(a.bend_mm::float8, ")
             .push_bind(lo).push(", ").push_bind(hi).push(", 12)) END AS bucket, count(*) AS count \
-             FROM stick s JOIN point_result p ON p.stick_id = s.id \
+             FROM stick s JOIN measurement_points p ON p.stick_id = s.id \
              JOIN station_result r ON r.stick_id = p.stick_id AND r.station = p.station \
-             JOIN attempt a ON a.stick_id = p.stick_id AND a.station = p.station AND a.point_no = p.point_no");
+             JOIN attempt a ON a.stick_id = p.stick_id AND a.station = p.station AND a.point_no = p.point_no AND a.attempt_no <= p.attempt_count AND p.result IN (1, 2)");
         push_filter(&mut qb, f);
         qb.push(" AND a.station = 'BUTT' AND a.bend_mm > '-Infinity'::real AND a.bend_mm < 'Infinity'::real \
                  GROUP BY a.point_no, bucket ORDER BY a.point_no, bucket");
         histogram = qb.build_query_as().fetch_all(&mut *tx).await?;
     }
     let mut qb =
-        QueryBuilder::new("SELECT count(*) FROM stick s JOIN attempt a ON a.stick_id = s.id");
+        point_query("SELECT count(*) FROM stick s JOIN measurement_points p ON p.stick_id = s.id JOIN attempt a ON a.stick_id = p.stick_id AND a.station = p.station AND a.point_no = p.point_no AND a.attempt_no <= p.attempt_count AND p.result IN (1, 2)");
     push_filter(&mut qb, f);
     qb.push(" AND a.station = 'BUTT' AND NOT (a.bend_mm > '-Infinity'::real AND a.bend_mm < 'Infinity'::real)");
     let invalid_attempts = qb.build_query_scalar().fetch_one(&mut *tx).await?;
@@ -208,6 +215,7 @@ pub struct ExportPoint {
     result: i16,
     attempt_count: i16,
     decide_attempt: i16,
+    skipped: bool,
 }
 
 #[derive(Serialize, FromRow)]
@@ -266,16 +274,19 @@ pub async fn export_batch(
         .push(" ORDER BY s.id LIMIT 250");
     let sticks: Vec<StickRow> = qb.build_query_as().fetch_all(&mut *tx).await?;
     let ids: Vec<i64> = sticks.iter().map(|s| s.id).collect();
-    let points = sqlx::query_as(
-        "SELECT p.stick_id, s.product_code, s.stick_no, p.station, p.point_no, p.position_mm, \
-         p.result, p.attempt_count, p.decide_attempt FROM point_result p JOIN stick s ON s.id = p.stick_id \
-         WHERE p.stick_id = ANY($1) ORDER BY p.stick_id, p.station, p.point_no")
-        .bind(&ids).fetch_all(&mut *tx).await?;
-    let attempts = sqlx::query_as(
-        "SELECT a.stick_id, s.product_code, s.stick_no, a.station, a.point_no, a.attempt_no, a.push_dist_mm, a.bend_mm \
-         FROM attempt a JOIN stick s ON s.id = a.stick_id WHERE a.stick_id = ANY($1) \
-         ORDER BY a.stick_id, a.station, a.point_no, a.attempt_no")
-        .bind(&ids).fetch_all(&mut *tx).await?;
+    let points = point_query(
+        "SELECT p.stick_id, s.product_code, s.stick_no, p.station, p.point_no, p.position_mm,
+         p.result, p.attempt_count, p.decide_attempt, p.skipped
+         FROM measurement_points p JOIN stick s ON s.id = p.stick_id WHERE p.stick_id = ANY(")
+        .push_bind(&ids).push(") ORDER BY p.stick_id, p.station, p.point_no")
+        .build_query_as().fetch_all(&mut *tx).await?;
+    let attempts = point_query(
+        "SELECT a.stick_id, s.product_code, s.stick_no, a.station, a.point_no, a.attempt_no, a.push_dist_mm, a.bend_mm
+         FROM attempt a JOIN stick s ON s.id = a.stick_id
+         JOIN measurement_points p ON p.stick_id = a.stick_id AND p.station = a.station AND p.point_no = a.point_no
+         WHERE a.attempt_no <= p.attempt_count AND p.result IN (1, 2) AND a.stick_id = ANY(")
+        .push_bind(&ids).push(") ORDER BY a.stick_id, a.station, a.point_no, a.attempt_no")
+        .build_query_as().fetch_all(&mut *tx).await?;
     let next_id = if sticks.len() == 250 {
         ids.last().copied()
     } else {
@@ -289,4 +300,76 @@ pub async fn export_batch(
         points,
         attempts,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{config::DbConfig, plc::record::StickRecord};
+
+    /// Uses only connection-local temporary tables; never changes application data.
+    /// Generate TEST_SIMULATOR_RECORDS with Python's simulator.test_scenarios first.
+    #[tokio::test]
+    #[ignore = "requires local PostgreSQL and TEST_SIMULATOR_RECORDS from Python Simulator"]
+    async fn simulator_payloads_roundtrip_through_storage_history_and_reports() {
+        let payloads: Vec<Vec<u16>> = serde_json::from_slice(
+            &std::fs::read(std::env::var("TEST_SIMULATOR_RECORDS").unwrap()).unwrap()
+        ).unwrap();
+        assert_eq!(payloads.len(), 3); // OK, NG BUTT, NG TIP
+        let defaults = DbConfig::default();
+        let cfg = DbConfig {
+            host: std::env::var("TEST_PG_HOST").unwrap_or(defaults.host),
+            port: std::env::var("TEST_PG_PORT").map(|v| v.parse().unwrap()).unwrap_or(defaults.port),
+            user: std::env::var("TEST_PG_USER").unwrap_or(defaults.user),
+            password: std::env::var("TEST_PG_PASSWORD").unwrap_or(defaults.password),
+            ..defaults
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new().max_connections(1)
+            .connect_with(super::super::options(&cfg, "postgres")).await.unwrap();
+        let ddl = include_str!("../../migrations/0001_stick_records.sql")
+            .replace("CREATE TABLE", "CREATE TEMP TABLE")
+            .replace("CREATE VIEW", "CREATE TEMP VIEW");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(ddl)).execute(&pool).await.unwrap();
+        sqlx::query("ALTER TABLE stick ADD COLUMN production_session TEXT").execute(&pool).await.unwrap();
+        let mut ids = Vec::new();
+        for words in &payloads {
+            let r = StickRecord::decode(words).unwrap();
+            assert_eq!((r.butt.points.len(), r.tip.points.len()), (4, 1));
+            ids.push(crate::db::store::save_record(&pool, &r).await.unwrap());
+        }
+        let measured: i64 = sqlx::query_scalar("SELECT count(*) FROM point_result").fetch_one(&pool).await.unwrap();
+        assert_eq!(measured, 12); // Three skipped slots have no stored measurements.
+        let missing: i64 = sqlx::query_scalar("SELECT count(*) FROM point_result WHERE stick_id = $1 AND station = 'BUTT' AND point_no > 1")
+            .bind(ids[1]).fetch_one(&pool).await.unwrap();
+        assert_eq!(missing, 0);
+        // Historical surplus/stale rows must not re-enter counters, charts or exports.
+        sqlx::query("INSERT INTO point_result VALUES ($1, 'BUTT', 2, 2, 1, 1, 999), ($1, 'TIP', 2, 2, 1, 1, 999)")
+            .bind(ids[1]).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO attempt (stick_id, station, point_no, attempt_no, push_dist_mm, bend_mm) VALUES ($1, 'BUTT', 2, 1, 999, 999), ($1, 'TIP', 2, 1, 999, 999)")
+            .bind(ids[1]).execute(&pool).await.unwrap();
+        let f = StickFilter::default();
+        let r = summary(&pool, &f, "Asia/Ho_Chi_Minh", &StationSettings { bend_min_mm: Some(0.0), bend_max_mm: Some(2.0) }).await.unwrap();
+        assert_eq!((r.stats.total, r.stats.ok, r.stats.ng), (3, 1, 2));
+        assert_eq!(r.points.len(), 5);
+        assert_eq!(r.points.iter().map(|p| p.points).sum::<i64>(), 15);
+        assert_eq!(r.points.iter().map(|p| p.ok).sum::<i64>(), 10);
+        assert_eq!(r.points.iter().map(|p| p.ng).sum::<i64>(), 2);
+        assert_eq!(r.points.iter().map(|p| p.skipped).sum::<i64>(), 3);
+        assert_eq!(r.histogram.iter().map(|p| p.count).sum::<i64>(), 12);
+        assert_eq!(r.bend_distribution.iter().find(|p| p.point_no == 0).unwrap().count, 12);
+        assert_eq!(r.retested, 2);
+        let history = crate::db::query::stick_list(&pool, &f, 1, 10).await.unwrap();
+        let failed = history.items.iter().find(|p| p.id == ids[1]).unwrap();
+        assert_eq!(failed.butt_bends, [Some(1.5), None, None, None]);
+        assert_eq!(failed.tip_bends, [Some(1.0), None, None, None]);
+        let detail = crate::db::query::stick_detail(&pool, ids[1]).await.unwrap().unwrap();
+        assert!(detail.record.butt.points[1..].iter().all(|p| p.skipped && p.position.is_none() && p.attempts.is_empty()));
+        assert_eq!(detail.record.raw, payloads[1]);
+        let export = export_batch(&pool, &f, 0, None).await.unwrap();
+        assert_eq!(export.points.len(), 15);
+        assert_eq!(export.points.iter().filter(|p| p.skipped).count(), 3);
+        assert_eq!(export.attempts.len(), 18);
+        assert!(export.attempts.iter().all(|a| a.bend_mm != Some(999.0) && (a.station != "TIP" || a.point_no == 1)));
+        pool.close().await;
+    }
 }

@@ -5,7 +5,7 @@ import type { StationSettings, StickRow } from "../lib/db";
 import { PLC_LOAD_SOURCE, fmtDateTime, fmtKg, fmtNum } from "../lib/format";
 import type { StickRecord } from "../lib/plc";
 import { colors, pointColors } from "../theme/tokens";
-import { decidingAttempt, measuredPoints, stationOf, type StationKey } from "./stick";
+import { decidingAttempt, measuredPoints, stationPoints, stationOf, type StationKey } from "./stick";
 import "./BendChart.css";
 
 const KEYS = ["p1", "p2", "p3", "p4"] as const;
@@ -55,19 +55,18 @@ export default function BendChart({
   const limitText = lower != null && upper != null ? `${referenceNum(lower)}–${referenceNum(upper)}`
     : lower != null ? `≥ ${referenceNum(lower)}` : upper != null ? `≤ ${referenceNum(upper)}` : "Chưa cấu hình";
   // PushDist is already kg. Keep each point's deciding attempt.
-  const loads = (s ? measuredPoints(s) : []).map((p, i) => ({ point: i + 1, value: decidingAttempt(p)?.pushDist }))
+  const loads = (s ? stationPoints(s, station) : []).map((p, i) => ({ point: i + 1, value: decidingAttempt(p)?.pushDist }))
     .filter((p): p is { point: number; value: number } => finite(p.value));
   const uniformLoad = loads.length > 0 && loads.every(p => p.value === loads[0].value);
   const loadText = !loads.length ? "—" : uniformLoad ? fmtNum(loads[0].value)
     : `${fmtNum(Math.min(...loads.map(p => p.value)))}–${fmtNum(Math.max(...loads.map(p => p.value)))}`;
   const recentRows = useMemo(() => rows.slice(0, 30), [rows]);
-  const pointCount = station === "BUTT" ? 4 : recentRows.reduce((n, r) =>
-    Math.max(n, ...r.tipBends.map((v, i) => finite(v) ? i + 1 : 0)), 1);
+  const pointCount = station === "BUTT" ? 4 : 1;
   const data: Datum[] = useMemo(
     () =>
       [...recentRows].reverse().map((r) => {
         const b = (station === "BUTT" ? r.buttBends : r.tipBends).map((v) => finite(v) ? v : null);
-        return { id: r.id, stickNo: r.stickNo, receivedAt: r.receivedAt, p1: b[0], p2: b[1], p3: b[2], p4: b[3] };
+        return { id: r.id, stickNo: r.stickNo, receivedAt: r.receivedAt, p1: b[0], p2: station === "BUTT" ? b[1] : null, p3: station === "BUTT" ? b[2] : null, p4: station === "BUTT" ? b[3] : null };
       }),
     [recentRows, station],
   );
@@ -112,8 +111,8 @@ export default function BendChart({
         <span aria-label="Giới hạn độ cong (mm)" title="Giới hạn tham chiếu từ config.toml"><span className="bend-setting-title">Giới hạn độ cong</span>
           <span className="bend-setting-unit">(mm)</span><b>{limitText}</b></span>
         <span aria-label="Vị trí điểm đo (mm)" title="Vị trí thực tế từ kết quả đo PLC"><span className="bend-setting-title">Vị trí điểm đo</span>
-          <span className="bend-setting-unit">(mm)</span><b>{s && measuredPoints(s).length
-          ? measuredPoints(s).map(p => finite(p.position) ? referenceNum(p.position) : "—").join(" · ") : "—"}</b></span>
+          <span className="bend-setting-unit">(mm)</span><b>{s && measuredPoints(s, station).length
+          ? measuredPoints(s, station).map(p => finite(p.position) ? referenceNum(p.position) : "—").join(" · ") : "—"}</b></span>
       </div>
       <div className="bend-legend">
         {keys.map((k, i) => (

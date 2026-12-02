@@ -96,7 +96,7 @@ export function appendExportBatch(book: ExcelJS.Workbook, batch: ExportBatch) {
     r.tipResult == null ? null : resultLabel(r.tipResult), kg(r.tipLoadG)], [8, 10], [6, 7, 9]));
   const pointStart = points.rowCount + 1;
   batch.points.forEach((p) => addRow(points, [p.stickId, p.productCode, p.stickNo, p.station, p.pointNo,
-    numeric(p.positionMm), resultLabel(p.result), p.attemptCount, p.decideAttempt], [6], [7]));
+    p.skipped ? "—" : numeric(p.positionMm), p.skipped ? "SKIPPED" : resultLabel(p.result), p.skipped ? "—" : p.attemptCount, p.skipped ? "—" : p.decideAttempt], [6], [7]));
   const attemptStart = attempts.rowCount + 1;
   // Legacy pushDistMm contains actual load in kg from the current PLC: export unchanged.
   batch.attempts.forEach((a) => addRow(attempts, [a.stickId, a.productCode, a.stickNo, a.station, a.pointNo,
@@ -124,7 +124,7 @@ export function createReportWorkbook(branding?: ReportBranding) {
 
 /** Both output formats consume this same workbook, query paging and chart sequence. */
 export async function buildReportWorkbook(filter: StickFilter, onProgress: (count: number) => void,
-  charts?: ReportExportOptions) {
+  charts?: ReportExportOptions, options: { measuredPointsOnly?: boolean } = {}) {
   const book = createReportWorkbook(charts?.branding);
   const chartImages: ReportChartImage[] = [];
   let afterId = 0;
@@ -133,7 +133,11 @@ export async function buildReportWorkbook(filter: StickFilter, onProgress: (coun
   do {
     const batch = await db.exportBatch(filter, afterId, maxId);
     maxId = batch.maxId;
-    appendExportBatch(book, batch);
+    // Filter before adding and merging rows so the existing Excel layout stays aligned.
+    const exportBatch = options.measuredPointsOnly
+      ? { ...batch, points: batch.points.filter(p => !p.skipped && p.attemptCount > 0) }
+      : batch;
+    appendExportBatch(book, exportBatch);
     count += batch.sticks.length;
     onProgress(count);
     if (batch.nextId === null) break;
@@ -177,6 +181,6 @@ export async function buildReportWorkbook(filter: StickFilter, onProgress: (coun
 
 export async function buildReportExcel(filter: StickFilter, onProgress: (count: number) => void,
   charts?: ReportExportOptions) {
-  const result = await buildReportWorkbook(filter, onProgress, charts);
+  const result = await buildReportWorkbook(filter, onProgress, charts, { measuredPointsOnly: true });
   return result ? { bytes: new Uint8Array(await result.book.xlsx.writeBuffer()), count: result.count } : null;
 }

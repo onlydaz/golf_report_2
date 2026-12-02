@@ -5,7 +5,7 @@ import type { StickRow } from "../lib/db";
 import { PLC_LOAD_SOURCE, fmtDateTime, fmtKg, fmtNum } from "../lib/format";
 import { ResultTag } from "./Result";
 
-/** Saved results shared by History and Reports; all TIP points are available on the detail page. */
+/** Saved results shared by History and Reports; BUTT has four slots and TIP has one. */
 export default function StickTable({ rows, total, page, onPage, onOpen, loading, emptyText, showSku = false, spacious = false }: {
   rows?: StickRow[]; total: number; page: number; onPage: (page: number) => void;
   onOpen: (id: number) => void; loading: boolean; emptyText: string; showSku?: boolean; spacious?: boolean;
