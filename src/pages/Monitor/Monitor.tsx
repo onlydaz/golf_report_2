@@ -82,6 +82,7 @@ export function ProductionSkuCard() {
       okButtonProps={{ disabled: confirming || applying || !selected || catalog.loading || !dbStatus.connected }}
       onCancel={() => { if (!inFlight.current) setOpen(false); }} onOk={() => { void confirm(); }}>
       <div className="monitor-sku-selection">
+        <p>Dừng máy trước khi xác nhận SKU. Nếu SKU đã có Recipe, hệ thống sẽ nạp bản đã lưu trước khi xác nhận.</p>
         <label className="filter-field"><span>Khách hàng</span>
           <Select aria-label="Khách hàng sản xuất" value={customer} disabled={confirming}
             options={customerOptions(list)}
@@ -155,9 +156,6 @@ function PlcStateCard() {
       <strong className={`monitor-machine${machineFresh && (machine?.running || machine?.ready) ? " monitor-machine-running" : ""}`}>
         {label}
       </strong>
-      {!machineFresh && <small className="monitor-machine-update" title={machineBlock?.reason ?? undefined}>
-        Chưa cập nhật
-      </small>}
     </Card>
   );
 }

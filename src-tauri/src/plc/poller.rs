@@ -239,7 +239,7 @@ pub async fn run_poller_with_alarm<F, Fut>(
         }
         prev_ready = Some(now);
         // Do not read Alarm between record/save/ACK, during pending ACK or before PLC clears DataReady.
-        // Recipe waits for paused=true from this exact loop, so no Alarm read can enter its handshake.
+        // Recipe waits for paused=true from this exact loop, so no Alarm read can interrupt its writes.
         if pending_ack.is_none() && prev_ready == Some(0) && !*pause.borrow() {
             if let Some(alarm) = &alarm {
                 if let Some(snapshot) = alarm.read_due(&plc, &pause).await { receive_alarm(snapshot); }

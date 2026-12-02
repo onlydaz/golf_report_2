@@ -490,6 +490,7 @@ pub async fn logs_frontend_event(auth: State<'_, Auth>, db: State<'_, DbPool>, e
         "recipe_copied" => (Role::Leader, "INFO", "Recipe", "Đã sao chép công thức vào bản nháp; chưa lưu hoặc nạp PLC"),
         "recipe_copy_failed" => (Role::Leader, "ERROR", "Recipe", "Không sao chép được công thức vào bản nháp"),
         "excel_failed" => (Role::Operator, "ERROR", "Frontend", "Tạo hoặc xuất Excel thất bại"),
+        "pdf_failed" => (Role::Operator, "ERROR", "Frontend", "Xuất PDF báo cáo thất bại"),
         "load_failed" => (Role::Operator, "ERROR", "Frontend", "Không tải được dữ liệu trên giao diện"),
         "events_failed" => (Role::Operator, "WARN", "Frontend", "Không đăng ký được cập nhật trực tiếp"),
         _ => return Err("Loại nhật ký không hợp lệ.".into()),

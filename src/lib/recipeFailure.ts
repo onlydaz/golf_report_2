@@ -37,8 +37,7 @@ export function recipeFailure(value: unknown, fallbackTitle = "Nạp công thứ
     code: "response_unavailable", title: fallbackTitle,
     message: "Không nhận được kết quả thao tác từ backend.",
     guidance: "Kiểm tra kết nối và Nhật ký; chưa đủ bằng chứng xác nhận SKU.",
-    registers: [["D20000", "PC_Cmd"], ["D20001", "PLC_Ack"], ["D20002", "PLC_Idle"]]
-      .map(([address, name]) => ({ address, name, value: null, expected: null, affected: false })),
-    evidenceLabel: "Chưa có dữ liệu handshake", writeRange: null,
+    registers: [],
+    evidenceLabel: "Chưa có dữ liệu tại bước lỗi", writeRange: null,
   };
 }

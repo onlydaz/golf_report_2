@@ -47,7 +47,7 @@ describe("V2 workbook", () => {
     expect(s.getCell("F2").fill).toMatchObject({ fgColor: { argb: "FFE3F5EB" } });
     expect(s.autoFilter).toBeTruthy();
     expect(p.autoFilter).toBeUndefined();
-    expect(p.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
+    expect(p.views[0]).toMatchObject({ state: "normal", showGridLines: false });
   });
 
   it("merges by database ID/station/point despite duplicate SKU and StickNo", () => {

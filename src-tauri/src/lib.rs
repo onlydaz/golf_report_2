@@ -264,8 +264,6 @@ pub fn run() {
             recipe::commands::recipe_get,
             recipe::commands::recipe_save,
             recipe::commands::recipe_apply,
-            recipe::commands::recipe_plc_status,
-            recipe::commands::recipe_reconcile,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

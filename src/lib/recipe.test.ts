@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { emptyPoint,
   recipeErrors, recipeApplyBlockReason, transferFailure, recipeApi,
   copyRecipeStations, customerOptions, skuFilterOptions, skuValidationError } from "./recipe";
-import type { Recipe, RecipeStation, RecipePlcStatus } from "./recipe";
+import type { Recipe, RecipeStation } from "./recipe";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
 const unset = (): RecipeStation => ({ enabled: null, numPoints: null, maxRot: null,
@@ -123,29 +123,18 @@ describe("recipe validation and editing", () => {
 });
 
 describe("recipe PLC transfer", () => {
-  const status = (): RecipePlcStatus => ({ handshake: { pcCmd: 0, plcAck: 0, plcIdle: 1, actSku: "OLD", actRev: 2 },
-    busy: false, needsReconcile: false, commissioned: true, maxWriteWords: 100,
-    confirmationReference: "simulator", blockedReason: null, readError: null });
   const saved = () => ({ ...valid(), configured: true, recipeRev: 1 });
 
-  it("gates apply on saved data, connections, commissioning and a ready handshake", () => {
+  it("gates the UI on saved data and connections; backend checks M401 directly", () => {
     const r = saved();
-    expect(recipeApplyBlockReason(r, false, true, true, false, status())).toBeNull();
+    expect(recipeApplyBlockReason(r, false, true, true, false)).toBeNull();
     for (const [dirty, db, plc, busy] of [[true, true, true, false], [false, false, true, false],
       [false, true, false, false], [false, true, true, true]]) {
-      expect(recipeApplyBlockReason(r, dirty, db, plc, busy, status())).not.toBeNull();
+      expect(recipeApplyBlockReason(r, dirty, db, plc, busy)).not.toBeNull();
     }
-    for (const patch of [{ commissioned: false }, { needsReconcile: true }, { busy: true },
-      { handshake: null }, { readError: "Lỗi đọc" }, { maxWriteWords: null, blockedReason: "Chưa xác nhận giới hạn FC16" }]) {
-      expect(recipeApplyBlockReason(r, false, true, true, false, { ...status(), ...patch })).not.toBeNull();
-    }
-    for (const patch of [{ plcIdle: 0 }, { plcAck: 1 }, { pcCmd: 1 }]) {
-      const s = status(); s.handshake = { ...s.handshake!, ...patch };
-      expect(recipeApplyBlockReason(r, false, true, true, false, s)).not.toBeNull();
-    }
-    expect(recipeApplyBlockReason(valid(), false, true, true, false, status())).not.toBeNull();
+    expect(recipeApplyBlockReason(valid(), false, true, true, false)).not.toBeNull();
     const incomplete = saved(); incomplete.stations.butt.loadTol = null;
-    expect(recipeApplyBlockReason(incomplete, false, true, true, false, status())).not.toBeNull();
+    expect(recipeApplyBlockReason(incomplete, false, true, true, false)).not.toBeNull();
   });
 
   it("allows 1-4 points on either station but blocks applying valid 5-10 point recipes", () => {
@@ -155,14 +144,14 @@ describe("recipe PLC transfer", () => {
         r.stations[station] = { ...r.stations.butt, enabled: 1, numPoints: count,
           points: Array.from({ length: 10 }, () => ({ ...r.stations.butt.points[0] })) };
         expect(recipeErrors(r)).toEqual([]);
-        const blocked = recipeApplyBlockReason(r, false, true, true, false, status());
+        const blocked = recipeApplyBlockReason(r, false, true, true, false);
         if (count <= 4) expect(blocked).toBeNull();
         else expect(blocked).toContain("mapping");
       }
     }
     const r = saved();
     r.stations.tip = { ...unset(), enabled: 0, numPoints: 10 };
-    expect(recipeApplyBlockReason(r, false, true, true, false, status())).toBeNull();
+    expect(recipeApplyBlockReason(r, false, true, true, false)).toBeNull();
   });
 
   it("distinguishes definite rejection from missing IPC evidence", () => {

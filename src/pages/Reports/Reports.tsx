@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Alert, Button, Card, DatePicker, Empty, Select, Spin, Table, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { FileExcelOutlined, FileTextOutlined } from "@ant-design/icons";
+import { FileExcelOutlined, FilePdfOutlined, FileTextOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
@@ -59,7 +59,7 @@ export default function Reports() {
   const [page, setPage] = useState(1);
   const openStick = useOpenStick();
   const [validation, setValidation] = useState("");
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<"xlsx" | "pdf" | null>(null);
   const exportInFlight = useRef(false);
   const [exportCount, setExportCount] = useState(0);
   const [messages, contextHolder] = message.useMessage();
@@ -79,28 +79,38 @@ export default function Reports() {
   const reset = () => {
     const d = defaults(); setDraft(d); setFilter(toFilter(d)); setPage(1); setValidation(""); setRevision((v) => v + 1);
   };
-  const exportExcel = async () => {
+  const exportFile = async (format: "xlsx" | "pdf") => {
     if (exportInFlight.current || report.loading || !data) return;
     exportInFlight.current = true;
-    // Keep the applied filter and displayed summary fixed throughout file selection/export.
+    // Both formats use the applied filter and displayed summary captured at the same boundary.
     const exportFilter = { ...filter };
     const exportReport = data;
-    setExporting(true); setExportCount(0);
+    const label = format === "xlsx" ? "Excel" : "PDF";
+    setExporting(format); setExportCount(0);
     try {
-      const path = await save({ defaultPath: `New-Ocean-${dayjs().format("YYYYMMDD-HHmmss")}.xlsx`, filters: [{ name: "Excel", extensions: ["xlsx"] }] });
-      if (!path) return;
-      const [{ buildReportExcel }, { reportChartImages, chartFilterLabel }] = await Promise.all([
-        import("../../lib/reportExcel"), import("../../lib/reportChartImages"),
-      ]);
-      const result = await buildReportExcel(exportFilter, setExportCount, {
-        label: `${chartFilterLabel(exportFilter)} · Cập nhật ${fmtDateTime(exportReport.generatedAt)}`,
-        images: reportChartImages(exportReport, exportFilter),
+      const path = await save({
+        defaultPath: `New-Ocean-${dayjs().format("YYYYMMDD-HHmmss")}.${format}`,
+        filters: [{ name: label, extensions: [format] }],
       });
-      if (!result) { messages.info("Không có dữ liệu phù hợp để xuất Excel."); return; }
+      if (!path) return;
+      const [{ reportChartImages, chartFilterLabel }, { reportBranding }] = await Promise.all([
+        import("../../lib/reportChartImages"), import("../../lib/reportBranding"),
+      ]);
+      const options = {
+        label: `${chartFilterLabel(exportFilter)} · Cập nhật ${fmtDateTime(exportReport.generatedAt)}`,
+        branding: await reportBranding(chartFilterLabel(exportFilter)),
+        images: reportChartImages(exportReport, exportFilter),
+      };
+      const result = format === "xlsx"
+        ? await (await import("../../lib/reportExcel")).buildReportExcel(exportFilter, setExportCount, options)
+        : await (await import("../../lib/reportPdf")).buildReportPdf(exportFilter, setExportCount, options);
+      if (!result) { messages.info(`Không có dữ liệu phù hợp để xuất ${label}.`); return; }
       await writeFile(path, result.bytes);
-      messages.success(`Đã xuất Excel ${fmtInt(result.count)} gậy.`);
-    } catch (e) { logFrontend("excel_failed", "report"); messages.error(`Xuất Excel thất bại: ${errorText(e)}`, 8); }
-    finally { exportInFlight.current = false; setExporting(false); }
+      messages.success(`Đã xuất ${label} ${fmtInt(result.count)} gậy.`);
+    } catch (e) {
+      logFrontend(format === "xlsx" ? "excel_failed" : "pdf_failed", "report");
+      messages.error(`Xuất ${label} thất bại: ${errorText(e)}`, 8);
+    } finally { exportInFlight.current = false; setExporting(null); }
   };
   const cards = [
     { label: "Tổng số gậy", value: fmtInt(s?.total), note: s && s.total - s.ok - s.ng > 0 ? `${fmtInt(s.total - s.ok - s.ng)} chưa đo / kết quả khác` : "", tone: "blue" },
@@ -135,10 +145,12 @@ export default function Reports() {
               onChange={(value) => setDraft((d) => ({ ...d, [field]: value === "all" ? undefined : Number(value) }))} /></label>)}
           </div>
         <div className="report-actions">
-          <Button type="primary" htmlType="submit" icon={<FileTextOutlined />} loading={report.loading} disabled={!dbStatus.connected || exporting}>Tạo báo cáo</Button>
-          <Button onClick={reset} disabled={exporting}>Đặt lại</Button>
-          <Button className="report-excel" icon={<FileExcelOutlined />} onClick={exportExcel} loading={exporting}
-            disabled={!dbStatus.connected || report.loading || !s?.total}>Xuất Excel</Button>
+          <Button type="primary" htmlType="submit" icon={<FileTextOutlined />} loading={report.loading} disabled={!dbStatus.connected || exporting !== null}>Tạo báo cáo</Button>
+          <Button onClick={reset} disabled={exporting !== null}>Đặt lại</Button>
+          <Button className="report-excel" icon={<FileExcelOutlined />} onClick={() => void exportFile("xlsx")} loading={exporting === "xlsx"}
+            disabled={!dbStatus.connected || report.loading || !s?.total || exporting !== null}>Xuất Excel</Button>
+          <Button className="report-pdf" icon={<FilePdfOutlined />} onClick={() => void exportFile("pdf")} loading={exporting === "pdf"}
+            disabled={!dbStatus.connected || report.loading || !s?.total || exporting !== null}>Xuất PDF</Button>
           {exporting && <span role="status">Đang xuất {fmtInt(exportCount)} gậy…</span>}
         </div>
         </div>

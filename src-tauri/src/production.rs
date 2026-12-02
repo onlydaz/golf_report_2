@@ -27,7 +27,7 @@ pub enum Mode {
 
 impl Default for Mode {
     fn default() -> Self {
-        // Older selection files require verification against their saved recipe.
+        // No Recipe revision has been confirmed in this app run yet.
         Self::Recipe { revision: None }
     }
 }
@@ -146,7 +146,7 @@ impl Production {
         Ok(state.clone())
     }
 
-    /// Commit only after verifying the selected mode, while collection is paused.
+    /// Commit only after checking M401 and draining old results, while collection is paused.
     pub fn confirm(
         &self,
         app: &tauri::AppHandle,

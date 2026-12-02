@@ -54,27 +54,9 @@ export const skuValidationError = (sku: string): string | null =>
   !sku.trim() || sku.length > 20 || /[^\x01-\x7f]/.test(sku)
     ? "SKU phải có 1–20 ký tự ASCII, không chứa ký tự NUL." : null;
 
-export interface RecipeHandshake {
-  pcCmd: number;
-  plcAck: number;
-  plcIdle: number;
-  actSku: string;
-  actRev: number;
-}
-export interface RecipePlcStatus {
-  handshake: RecipeHandshake | null;
-  busy: boolean;
-  needsReconcile: boolean;
-  commissioned: boolean;
-  maxWriteWords: number | null;
-  confirmationReference: string;
-  blockedReason: string | null;
-  readError: string | null;
-}
 export interface RecipeTransferReport {
   outcome: "success" | "failed" | "unknown";
   message: string;
-  handshake?: RecipeHandshake;
   failure?: RecipeFailure | null;
 }
 
@@ -84,26 +66,20 @@ export function transferFailure(error: unknown): RecipeTransferReport {
     && (error.kind === "failed" || error.kind === "unknown") && typeof error.message === "string") {
     return { outcome: error.kind, message: error.message };
   }
-  return { outcome: "unknown", message: "Mất phản hồi thao tác nạp. Chưa xác định kết quả; hãy đọc và đối chiếu trạng thái PLC trước khi nạp tiếp." };
+  return { outcome: "unknown", message: "Mất phản hồi thao tác nạp. Chưa xác định kết quả; kiểm tra PLC trước khi thực hiện lại. Không tự động nạp lại." };
 }
 
 export function recipeApplyBlockReason(recipe: Recipe | undefined, dirty: boolean,
-  dbConnected: boolean, plcConnected: boolean, busy: boolean, status?: RecipePlcStatus): string | null {
-  if (busy || status?.busy) return "Đang có thao tác công thức. Vui lòng chờ.";
+  dbConnected: boolean, plcConnected: boolean, busy: boolean): string | null {
+  if (busy) return "Đang có thao tác công thức. Vui lòng chờ.";
   if (!dbConnected) return "Database chưa sẵn sàng.";
   if (!plcConnected) return "PLC chưa kết nối.";
-  if (!status?.commissioned) return status?.blockedReason ?? "Đang đọc điều kiện cho phép nạp PLC.";
-  if (status.blockedReason) return status.blockedReason;
   if (!recipe?.configured || recipe.recipeRev <= 0) return "Công thức chưa được thiết lập và lưu.";
   if (dirty) return "Cần lưu các thay đổi trước khi nạp PLC.";
   if (recipeErrors(recipe).length) return "Công thức đã lưu chưa hợp lệ.";
   if (Object.values(recipe.stations).some(s => s.enabled === 1 && (s.numPoints ?? 0) > 4)) {
     return "Chưa cho phép nạp quá 4 điểm mỗi trạm theo mapping kết quả đo hiện tại; cần kỹ thuật viên xác nhận mapping tương ứng.";
   }
-  if (status.needsReconcile) return "Cần đối chiếu handshake trước khi nạp tiếp.";
-  if (status.readError || !status.handshake) return status.readError ?? "Chưa đọc được trạng thái PLC.";
-  const h = status.handshake;
-  if (h.plcIdle !== 1 || h.plcAck !== 0 || h.pcCmd !== 0) return "PLC chưa cho phép đổi công thức hoặc handshake chưa sẵn sàng.";
   return null;
 }
 
@@ -115,7 +91,6 @@ export const recipeApi = {
   save: (recipe: Recipe) => invoke<Recipe>("recipe_save", {
     recipe: { sku: recipe.sku, recipeRev: recipe.recipeRev, stations: recipe.stations },
   }),
-  plcStatus: () => invoke<RecipePlcStatus>("recipe_plc_status"),
   apply: (sku: string, recipeRev: number) => invoke<RecipeTransferReport>("recipe_apply", { sku, recipeRev }),
 };
 

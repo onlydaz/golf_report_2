@@ -14,6 +14,8 @@
 .report-actions > span { color: var(--c-navy-500); font-size: 13px; }
 .report-excel { background: #237448; color: white; border-color: #237448; }
 .report-excel:not(:disabled):hover { background: #195d38 !important; color: white !important; border-color: #195d38 !important; }
+.report-pdf { background: #C83D42; color: white; border-color: #C83D42; }
+.report-pdf:not(:disabled):hover { background: #ad3035 !important; color: white !important; border-color: #ad3035 !important; }
 .report-filters .ant-alert { margin-top: 12px; }
 .report-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .report-stat { min-height: 134px; }

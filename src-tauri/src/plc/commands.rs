@@ -1,4 +1,4 @@
-//! Authorized PLC diagnostics. Raw writes are not exposed over IPC; recipes must use the validated handshake.
+//! Authorized PLC diagnostics. Raw writes are not exposed over IPC; recipes use the validated M401-gated flow.
 
 use crate::{auth::Auth, db::DbPool};
 use tauri::State;

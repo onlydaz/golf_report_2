@@ -16,7 +16,7 @@ async function painted() {
     let first = 0, second = 0;
     const timer = window.setTimeout(() => {
       cancelAnimationFrame(first); cancelAnimationFrame(second);
-      reject(new Error("Không thể dựng biểu đồ để xuất Excel. Hãy giữ cửa sổ ứng dụng đang mở rồi thử lại."));
+      reject(new Error("Không thể dựng biểu đồ để xuất báo cáo. Hãy giữ cửa sổ ứng dụng đang mở rồi thử lại."));
     }, 10000);
     first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
@@ -132,7 +132,7 @@ export async function* reportChartImages(report: ReportSummary, filter: StickFil
     flushSync(() => root.render(element));
     await painted();
     const cards = Array.from(host.querySelectorAll(".ant-card"));
-    if (!cards.length) throw new Error("Không dựng được biểu đồ xuất Excel.");
+    if (!cards.length) throw new Error("Không dựng được biểu đồ xuất báo cáo.");
     return cards;
   };
   try {

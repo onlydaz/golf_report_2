@@ -4,16 +4,51 @@ import { db } from "./db";
 import { PLC_LOAD_SOURCE, fmtDateTime } from "./format";
 import { resultLabel } from "../components/Result";
 import type { ReportChartImage } from "./reportChartImages";
+import type { ReportBranding } from "./reportBranding";
 
 const MAX_ROWS = 1_048_576;
 const numeric = (v: number | null) => v != null && Number.isFinite(v) ? v : null;
 const kg = (g: number | null) => g == null ? null : numeric(g / 1000);
 
-function sheet(book: ExcelJS.Workbook, name: string, headers: string[]) {
-  const s = book.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1, showGridLines: false }] });
+export interface ReportExportOptions {
+  label: string;
+  images: AsyncIterable<ReportChartImage>;
+  branding?: ReportBranding;
+}
+
+export function reportHeaderRow(s: ExcelJS.Worksheet) {
+  return Number(s.pageSetup.printTitlesRow?.split(":")[0] || 1);
+}
+
+function addHeading(book: ExcelJS.Workbook, s: ExcelJS.Worksheet, columns: number, branding: ReportBranding) {
+  const logo = book.addImage({ base64: branding.logo, extension: "png" });
+  s.addImage(logo, { tl: { col: 0, row: 0.15 }, ext: { width: 240, height: 240 * branding.logoRatio }, editAs: "oneCell" });
+  s.getRow(1).height = 32; s.getRow(2).height = 32; s.getRow(3).height = 8;
+  s.mergeCells(1, 4, 2, columns);
+  const title = s.getCell(1, 4);
+  title.value = branding.title;
+  title.font = { name: "Calibri", size: 18, bold: true, color: { argb: "FF123B5D" } };
+  title.alignment = { horizontal: "right", vertical: "middle", wrapText: true };
+  s.mergeCells(4, 1, 4, columns);
+  const section = s.getCell(4, 1);
+  section.value = s.name;
+  section.font = { name: "Calibri", size: 13, bold: true, color: { argb: "FF123B5D" } };
+  section.alignment = { vertical: "middle" };
+  s.getRow(4).height = 24;
+  s.getRow(5).height = 10;
+}
+
+function sheet(book: ExcelJS.Workbook, name: string, headers: string[], branding?: ReportBranding) {
+  const headerRow = branding ? 6 : 1;
+  const s = book.addWorksheet(name, {
+    views: [{ state: "normal", showGridLines: false }],
+    pageSetup: { paperSize: 8 as ExcelJS.PaperSize, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+  });
+  if (branding) addHeading(book, s, headers.length, branding);
   s.addRow(headers);
   s.columns.forEach((c, i) => { c.width = Math.min(40, Math.max(14, headers[i].length + 4)); });
-  const row = s.getRow(1);
+  const row = s.getRow(headerRow);
+  s.pageSetup.printTitlesRow = `${headerRow}:${headerRow}`;
   row.height = 32;
   row.eachCell((c) => {
     c.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
@@ -31,7 +66,7 @@ function addRow(s: ExcelJS.Worksheet, values: ExcelJS.CellValue[], decimals: num
   row.eachCell({ includeEmpty: true }, (c, col) => {
     c.font = { name: "Calibri", size: 11, color: { argb: "FF243B53" } };
     c.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
-    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: row.number % 2 === 0 ? "FFFFFFFF" : "FFF3F7FB" } };
+    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: (row.number - reportHeaderRow(s)) % 2 === 1 ? "FFFFFFFF" : "FFF3F7FB" } };
     c.border = { bottom: { style: "hair", color: { argb: "FFE1E8EF" } } };
     if (decimals.includes(col)) c.numFmt = "0.00";
     if (results.includes(col) && (c.value === "OK" || c.value === "NG")) {
@@ -71,24 +106,27 @@ export function appendExportBatch(book: ExcelJS.Workbook, batch: ExportBatch) {
   mergeGroups(attempts, batch.attempts, attemptStart, (r) => String(r.stickId), [1, 2, 3]);
   mergeGroups(attempts, batch.attempts, attemptStart, (r) => `${r.stickId}/${r.station}`, [4]);
   mergeGroups(attempts, batch.attempts, attemptStart, (r) => `${r.stickId}/${r.station}/${r.pointNo}`, [5]);
-  summary.autoFilter = { from: { row: 1, column: 1 }, to: { row: summary.rowCount, column: 10 } };
+  summary.autoFilter = { from: { row: reportHeaderRow(summary), column: 1 }, to: { row: summary.rowCount, column: 10 } };
 }
 
-export function createReportWorkbook() {
+export function createReportWorkbook(branding?: ReportBranding) {
   const book = new ExcelJS.Workbook();
   book.creator = "Phần Mềm Thu Thập Dữ Liệu Độ Cong Gậy Golf";
   book.created = new Date();
-  sheet(book, "Tổng hợp", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Thời gian nhận", "RecordSeq", "Kết quả tổng thể", "Kết quả BUTT", "Lực đè cài đặt BUTT (kg)", "Kết quả TIP", "Lực đè cài đặt TIP (kg)"]);
-  sheet(book, "Điểm đo", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Trạm đo", "Điểm đo", "Vị trí đo (mm)", "Kết quả", "Số lượt đo", "Lượt quyết định"]);
-  sheet(book, "Lượt đo", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Trạm đo", "Điểm đo", "Lượt đo", "Lực đè thực tế (kg)", "Độ cong (mm)"]);
-  for (const column of ["H1", "J1"]) book.worksheets[0].getCell(column).note = PLC_LOAD_SOURCE;
-  for (const s of book.worksheets.slice(1)) s.getCell("A1").note = "Các dòng được gộp theo mã phép đo, trạm và điểm. Dùng sheet Tổng hợp để lọc/sắp xếp.";
+  sheet(book, "Tổng hợp", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Thời gian nhận", "RecordSeq", "Kết quả tổng thể", "Kết quả BUTT", "Lực đè cài đặt BUTT (kg)", "Kết quả TIP", "Lực đè cài đặt TIP (kg)"], branding);
+  sheet(book, "Điểm đo", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Trạm đo", "Điểm đo", "Vị trí đo (mm)", "Kết quả", "Số lượt đo", "Lượt quyết định"], branding);
+  sheet(book, "Lượt đo", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Trạm đo", "Điểm đo", "Lượt đo", "Lực đè thực tế (kg)", "Độ cong (mm)"], branding);
+  const headerRow = reportHeaderRow(book.worksheets[0]);
+  for (const column of [8, 10]) book.worksheets[0].getCell(headerRow, column).note = PLC_LOAD_SOURCE;
+  for (const s of book.worksheets.slice(1)) s.getCell(headerRow, 1).note = "Các dòng được gộp theo mã phép đo, trạm và điểm. Dùng sheet Tổng hợp để lọc/sắp xếp.";
   return book;
 }
 
-export async function buildReportExcel(filter: StickFilter, onProgress: (count: number) => void,
-  charts?: { label: string; images: AsyncIterable<ReportChartImage> }) {
-  const book = createReportWorkbook();
+/** Both output formats consume this same workbook, query paging and chart sequence. */
+export async function buildReportWorkbook(filter: StickFilter, onProgress: (count: number) => void,
+  charts?: ReportExportOptions) {
+  const book = createReportWorkbook(charts?.branding);
+  const chartImages: ReportChartImage[] = [];
   let afterId = 0;
   let maxId: number | undefined;
   let count = 0;
@@ -112,15 +150,20 @@ export async function buildReportExcel(filter: StickFilter, onProgress: (count: 
     });
     page.columns = Array.from({ length: 16 }, () => ({ width: 10 }));
     page.properties.defaultRowHeight = 20;
-    page.mergeCells("A1:P1");
-    page.getCell("A1").value = "Biểu đồ báo cáo chất lượng";
-    page.getCell("A1").font = { name: "Calibri", size: 18, bold: true, color: { argb: "FF123B5D" } };
-    page.getRow(1).height = 30;
-    page.mergeCells("A2:P3");
-    page.getCell("A2").value = charts.label;
-    page.getCell("A2").alignment = { vertical: "middle", wrapText: true };
-    let row = 5;
+    if (charts.branding) {
+      addHeading(book, page, 16, charts.branding);
+    } else {
+      page.mergeCells("A1:P1");
+      page.getCell("A1").value = "Biểu đồ báo cáo chất lượng";
+      page.getCell("A1").font = { name: "Calibri", size: 18, bold: true, color: { argb: "FF123B5D" } };
+      page.getRow(1).height = 30;
+      page.mergeCells("A2:P3");
+      page.getCell("A2").value = charts.label;
+      page.getCell("A2").alignment = { vertical: "middle", wrapText: true };
+    }
+    let row = charts.branding ? 7 : 5;
     for await (const image of charts.images) {
+      chartImages.push(image);
       const id = book.addImage({ base64: image.png, extension: "png" });
       page.addImage(id, { tl: { col: 0, row: row - 1 }, ext: { width: image.width, height: image.height }, editAs: "oneCell" });
       // Excel row heights use points; image dimensions use CSS pixels (96 dpi).
@@ -129,5 +172,11 @@ export async function buildReportExcel(filter: StickFilter, onProgress: (count: 
     }
     page.pageSetup.printArea = `A1:P${row}`;
   }
-  return { bytes: new Uint8Array(await book.xlsx.writeBuffer()), count };
+  return { book, count, chartImages };
+}
+
+export async function buildReportExcel(filter: StickFilter, onProgress: (count: number) => void,
+  charts?: ReportExportOptions) {
+  const result = await buildReportWorkbook(filter, onProgress, charts);
+  return result ? { bytes: new Uint8Array(await result.book.xlsx.writeBuffer()), count: result.count } : null;
 }

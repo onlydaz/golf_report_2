@@ -49,7 +49,7 @@ export const logsApi = {
 };
 
 export type LogOperation = "report" | "history" | "measurement" | "recipe" | "catalog" | "production" | "plc" | "database" | "app_info" | "auth" | "events" | "alarm";
-type FrontendEvent = "load_failed" | "events_failed" | "excel_failed" | "recipe_copied" | "recipe_copy_failed";
+type FrontendEvent = "load_failed" | "events_failed" | "excel_failed" | "pdf_failed" | "recipe_copied" | "recipe_copy_failed";
 /** Fire and forget; never pass raw errors, form values, credentials or session IDs. */
 export function logFrontend(event: FrontendEvent, operation: LogOperation, sku?: string, sourceSku?: string) {
   if (!isTauri()) return;

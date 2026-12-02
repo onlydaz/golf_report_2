@@ -74,7 +74,11 @@ Alarm tự giám sát khi PLC kết nối, không đọc/ghi cấu hình bật/t
 
 Thử thủ công với Simulator V2 qua localhost: bật/tắt Coil PDU 5020, 6050, 7020; kiểm tra nhiều lỗi, lịch sử không lặp, bốn tổ hợp 400/401 và giữ trạng thái khi dừng server. Quan sát bảy vùng FC01 trên tab Truyền thông và việc hoãn FC01 trong Collection/ACK/Recipe. Không cần sửa Simulator.
 
-Nạp Recipe mặc định bị khóa trong `[recipe_transfer]`. Chỉ mở khóa sau khi kỹ thuật viên xác nhận thông số và điều kiện vận hành trên máy thật. Chọn SKU không tự nạp Recipe.
+Xác nhận/chuyển SKU và nạp Recipe đều đọc trực tiếp M401 bằng FC01 (AS200 PDU 401) qua Actor hiện có. M401=1 chặn với thông báo “Máy đang chạy. Vui lòng dừng máy trước khi thực hiện.”; đọc lỗi cũng chặn. Collection được chờ hoàn tất đọc/lưu/ACK rồi tạm dừng; DataReady, PC_ReadDone và VALID của hai buffer phải bằng 0, các bộ đếm phải ổn định nhưng không cần bằng nhau. Không reset hoặc đồng bộ bộ đếm PLC.
+
+Xác nhận SKU đã có Recipe sẽ ghi đủ 272 WORD vào D20020–D20291 bằng FC16; SKU chưa thiết lập Recipe sử dụng thông số PLC hiện có. Giữ `max_write_words` hợp lệ 1–123 trong `[recipe_transfer]`; cấu hình 100 chia thành 100 + 100 + 72 WORD. Hai khóa cũ `commissioned`/`confirmation_reference` không còn được sử dụng và được bỏ qua khi đọc cấu hình cũ. M401 được đọc lại trước mỗi khối và trước khi xác nhận SKU. Chỉ xác nhận khi các phản hồi FC16 thành công, dữ liệu đo đã hoàn tất và kết nối không đổi; không đọc lại toàn bộ Recipe để đối chiếu.
+
+Không còn đọc/ghi handshake Recipe D20000–D20019, PC_Cmd, PLC_Ack, PLC_Idle hoặc đối chiếu ActSKU/ActRev. Lỗi sau khi bắt đầu ghi làm SKU chưa xác nhận; không tự ghi lại, rollback hay phục hồi. Thông tin SKU/phiên bản trên UI là thông tin phiên ứng dụng. Sau khởi động hoặc mất kết nối cần xác nhận SKU thủ công. Dữ liệu cũ giữ SKU/session đã chụp khi nhận; dữ liệu chưa xác nhận tiếp tục là “Chưa gán SKU”. ACK thu thập dữ liệu đo và Alarm giữ nguyên.
 
 ## 6. Chạy ứng dụng và đóng gói
 

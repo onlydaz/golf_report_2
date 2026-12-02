@@ -14,17 +14,13 @@ vi.mock("react-router", async importOriginal => ({
 }));
 vi.mock("../../lib/recipe", async importOriginal => ({
   ...await importOriginal<typeof import("../../lib/recipe")>(),
-  recipeApi: { get: vi.fn(), save: vi.fn(), apply: vi.fn(), reconcile: vi.fn(), create: vi.fn() },
+  recipeApi: { get: vi.fn(), save: vi.fn(), apply: vi.fn(), create: vi.fn() },
 }));
 vi.mock("../../app/LiveProvider", () => ({
   useLive: () => ({ dbStatus: { connected: true }, plcStatus: { state: "connected" },
     catalog: { data: [target], loading: false, error: "" } }),
   useProduction: () => ({ snapshot: null }),
-  useLiveRecipe: () => ({ applying: false, setApplying: vi.fn(), setDraftDirty: vi.fn(), status: {
-    commissioned: true, maxWriteWords: 100, confirmationReference: "OK", busy: false,
-    needsReconcile: false, blockedReason: null, readError: null,
-    handshake: { pcCmd: 0, plcAck: 0, plcIdle: 1, actSku: "TARGET", actRev: 2 },
-  } }),
+  useLiveRecipe: () => ({ applying: false, setApplying: vi.fn(), setDraftDirty: vi.fn() }),
 }));
 // The real modal's copy/overwrite behavior is covered in RecipeModals.test.tsx.
 vi.mock("./RecipeModals", () => ({

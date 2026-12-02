@@ -11,6 +11,7 @@ import { useAuth } from "../../app/AuthProvider";
 import { errorText } from "../../lib/db";
 import { logLoadFailure } from "../../lib/logging";
 import { customerOptions, recipeApi, recipeErrors, recipeApplyBlockReason } from "../../lib/recipe";
+import { productionStatus } from "../../lib/production";
 import type { Recipe as RecipeData, RecipePoint, RecipeStation, StationName, RecipeTransferReport } from "../../lib/recipe";
 import { CatalogModal, CopyRecipeModal } from "./RecipeModals";
 import "./Recipe.css";
@@ -88,7 +89,7 @@ export default function Recipe() {
   const [draft, setDraft] = useState<RecipeData>();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const { status: plcRecipe, applying, setApplying, setDraftDirty } = useLiveRecipe();
+  const { applying, setApplying, setDraftDirty } = useLiveRecipe();
   const transferInFlight = useRef(false);
   const [transferNotice, setTransferNotice] = useState<RecipeTransferReport>();
   const [loadError, setLoadError] = useState("");
@@ -98,7 +99,9 @@ export default function Recipe() {
   const busy = loading || saving || applying || copying;
   const writing = saving || applying;
   const plcConnected = plcStatus?.state === "connected";
-  const applyBlocked = recipeApplyBlockReason(saved, dirty, dbStatus.connected, plcConnected, busy, plcRecipe)
+  const confirmed = productionStatus(production.snapshot, plcConnected).confirmed;
+  const appliedMode = production.snapshot?.mode;
+  const applyBlocked = recipeApplyBlockReason(saved, dirty, dbStatus.connected, plcConnected, busy)
     ?? (loadError ? "Không tải được công thức. Hãy tải lại." : null);
   const errors = draft ? recipeErrors(draft) : [];
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
@@ -189,8 +192,8 @@ export default function Recipe() {
     children: <StationEditor name={name} station={draft.stations[name]} disabled={!canEdit || busy || !!loadError}
       onChange={station => { if (canEdit) setDraft(current => current && ({ ...current, stations: { ...current.stations, [name]: station } })); }} />,
   }))} />;
-  const applyButton = canEdit && <Popconfirm title={`Nạp hoặc xác nhận sử dụng ${saved?.sku ?? ""} · phiên bản ${saved?.recipeRev ?? ""}?`}
-    description="Dùng bản đã lưu. Nếu PLC đã áp dụng đúng công thức, hệ thống chỉ xác nhận sử dụng, không ghi lại."
+  const applyButton = canEdit && <Popconfirm title={`Nạp ${saved?.sku ?? ""} · phiên bản ${saved?.recipeRev ?? ""}?`}
+    description="Dừng máy trước khi nạp. Hệ thống ghi toàn bộ Recipe đã lưu và xác nhận SKU sau khi hoàn tất."
     okText="Xác nhận" cancelText="Hủy" disabled={!!applyBlocked} onConfirm={() => runTransfer()}>
     <Button type="primary" loading={applying} disabled={!!applyBlocked} title={applyBlocked ?? undefined}>Nạp xuống PLC</Button>
   </Popconfirm>;
@@ -230,16 +233,16 @@ export default function Recipe() {
     {catalog.error && <Alert type="error" showIcon title="Không tải được danh mục mã hàng" description={catalog.error} />}
     {loadError && <Alert type="error" showIcon title="Không tải được công thức" description={loadError} />}
     {saveError && <Alert type="error" showIcon title="Lưu công thức thất bại" description={saveError} />}
-    <Card className="section-card" title="Công thức đang áp dụng trên PLC">
+    <Card className="section-card" title="Công thức sản xuất trong phiên ứng dụng">
       <div className="recipe-plc-summary">
-        <div><span>SKU trên PLC</span><strong>{plcConnected ? plcRecipe?.handshake?.actSku || "—" : "—"}</strong></div>
-        <div><span>Phiên bản trên PLC</span><strong>{plcConnected ? plcRecipe?.handshake?.actRev ?? "—" : "—"}</strong></div>
+        <div><span>SKU đã xác nhận</span><strong>{confirmed ? production.snapshot?.selection?.sku : "—"}</strong></div>
+        <div><span>Phiên bản đã nạp</span><strong>{confirmed && appliedMode?.kind === "recipe" ? appliedMode.revision ?? "—" : "—"}</strong></div>
         <div><span>Trạng thái nạp công thức</span><strong className="recipe-change-status" data-allowed={!applyBlocked}>
-          {applyBlocked ? "Chưa sẵn sàng" : "Sẵn sàng"}
+          {applyBlocked ? "Chưa sẵn sàng" : "Kiểm tra máy khi nạp"}
         </strong></div>
       </div>
       {applyBlocked && applyBlocked !== "PLC chưa kết nối." && <Alert className="recipe-plc-condition" type="info" showIcon title={applyBlocked} />}
-      {plcRecipe?.needsReconcile && <p className="recipe-help">Backend đang chờ đủ điều kiện để đối chiếu handshake PLC.</p>}
+      <p className="recipe-help">Chỉ nạp khi máy đã dừng. M401 được đọc trực tiếp trước khi ghi; thông tin phiên không phải dữ liệu nhận diện đọc từ PLC.</p>
     </Card>
     {transferNotice && <Alert showIcon type={transferNotice.outcome === "success" ? "success" : transferNotice.outcome === "failed" ? "error" : "warning"}
       title={transferNotice.outcome === "success" ? "Đã xác nhận công thức sản xuất" : transferNotice.outcome === "failed" ? "Nạp công thức thất bại" : "Chưa xác định kết quả nạp"}
@@ -265,7 +268,7 @@ export default function Recipe() {
       okText="Bỏ thay đổi và rời trang" cancelText="Ở lại trang" okButtonProps={{ disabled: writing }}
       onOk={() => { if (blocker.state === "blocked" && !writing) blocker.proceed(); }}
       onCancel={() => { if (blocker.state === "blocked") blocker.reset(); }}>
-      {writing ? "Vui lòng chờ thao tác lưu/nạp/đối chiếu hoàn tất." : "Các thay đổi chưa lưu sẽ bị mất khi rời trang."}
+      {writing ? "Vui lòng chờ thao tác lưu/nạp hoàn tất." : "Các thay đổi chưa lưu sẽ bị mất khi rời trang."}
     </Modal>
   </div>;
 }

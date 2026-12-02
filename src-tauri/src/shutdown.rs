@@ -1,6 +1,6 @@
 //! Exit gate shared by recipe commands, collection and the existing DB writer.
 use std::sync::{Arc, Mutex, atomic::AtomicBool};
-use tauri::{Manager, State};
+use tauri::State;
 use tokio::sync::{mpsc, oneshot, watch};
 
 #[derive(Default)]
@@ -101,7 +101,7 @@ impl Shutdown {
         let mut work = self.work.lock().unwrap();
         if work.closing || work.operations > 0 {
             return Err(
-                "Đang chọn SKU hoặc lưu/nạp/đối chiếu công thức. Vui lòng chờ hoàn tất.".into(),
+                "Đang chọn SKU hoặc lưu/nạp công thức. Vui lòng chờ hoàn tất.".into(),
             );
         }
         if work.failed > 0 {
@@ -124,20 +124,11 @@ impl Shutdown {
 }
 
 #[tauri::command]
-pub async fn app_shutdown(app: tauri::AppHandle, state: State<'_, Shutdown>) -> Result<(), String> {
+pub async fn app_shutdown(state: State<'_, Shutdown>) -> Result<(), String> {
     crate::logging::Entry::new("INFO", "Ứng dụng", "shutdown_requested", "Đã yêu cầu thoát ứng dụng").send();
     state.begin_exit().inspect_err(|_| {
         crate::logging::Entry::new("WARN", "Ứng dụng", "shutdown_blocked", "Chưa thể bắt đầu thoát an toàn").send();
     })?;
-    // No new recipe operation can start after begin_exit; pending is checked without PLC I/O.
-    if let Err(e) = app
-        .state::<crate::recipe::transfer::RecipeTransfer>()
-        .ensure_shutdown_safe()
-    {
-        crate::logging::Entry::new("WARN", "Ứng dụng", "shutdown_handshake_blocked", "Chưa thể thoát vì handshake công thức chưa hoàn tất").send();
-        state.cancel();
-        return Err(e);
-    }
     let (tx, rx) = oneshot::channel();
     if state.exit.send(tx).await.is_err() {
         state.cancel();

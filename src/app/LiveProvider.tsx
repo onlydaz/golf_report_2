@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { db, errorText, onDbError, onDbStatus, onSaved, type AppInfo, type DbStatus } from "../lib/db";
-import { recipeApi, type RecipeCatalog, type RecipePlcStatus } from "../lib/recipe";
+import { recipeApi, type RecipeCatalog } from "../lib/recipe";
 import { useQuery } from "../lib/useQuery";
 import { logLoadFailure } from "../lib/logging";
 import {
@@ -54,7 +54,6 @@ const ProductionContext = createContext<{
   snapshot?: ProductionSnapshot;
 } | null>(null);
 const RecipeContext = createContext<{
-  status?: RecipePlcStatus;
   applying: boolean;
   setApplying: (value: boolean) => void;
   draftDirty: boolean;
@@ -109,45 +108,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const catalogQuery = useQuery(dbStatus.connected, recipeApi.list, [catalogRevision], true, "catalog");
   const catalog = useMemo(() => ({ data: catalogQuery.data, loading: catalogQuery.loading, error: catalogQuery.error }),
     [catalogQuery.data, catalogQuery.loading, catalogQuery.error]);
-  const [recipeApplying, setRecipeApplying] = useState(false);
-  const [recipeSnapshot, setRecipeSnapshot] = useState<{ connection: PlcStatus; status: RecipePlcStatus }>();
-  const recipeRead = useRef<Promise<RecipePlcStatus> | undefined>(undefined);
-  const setApplying = useCallback((value: boolean) => {
-    setRecipeSnapshot(undefined); // A completed transfer needs a fresh read, even on the same connection.
-    setRecipeApplying(value);
-  }, []);
-  const recipeStatus = !recipeApplying && plcStatus?.state === "connected" && recipeSnapshot?.connection === plcStatus
-    ? recipeSnapshot.status : undefined;
-
-  // One shared read loop for all pages. No reads while disconnected or transferring.
-  useEffect(() => {
-    if (plcStatus?.state !== "connected" || recipeApplying) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        // A previous effect may still have a read in flight; discard it before starting another.
-        await recipeRead.current?.catch(() => undefined);
-        if (!active) return;
-        const request = recipeApi.plcStatus();
-        recipeRead.current = request;
-        const status = await request;
-        if (!active) return;
-        setRecipeSnapshot({ connection: plcStatus, status });
-      } catch (e) {
-        if (active) logLoadFailure("recipe", e);
-        if (active) setRecipeSnapshot({ connection: plcStatus, status: {
-          handshake: null, busy: false, needsReconcile: false, commissioned: false,
-          maxWriteWords: null, confirmationReference: "",
-          blockedReason: `Không đọc được điều kiện nạp PLC: ${errorText(e)}`, readError: errorText(e),
-        } });
-      } finally {
-        if (active) timer = setTimeout(poll, 2000);
-      }
-    };
-    void poll();
-    return () => { active = false; clearTimeout(timer); };
-  }, [plcStatus, recipeApplying]);
+  const [recipeApplying, setApplying] = useState(false);
 
   const [diagnostics, setDiagnostics] = useState<PlcDiagnostics | null>(null);
   const [diagnosticsError, setDiagnosticsError] = useState("");
@@ -215,9 +176,9 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     () => ({ plcStatus, dbStatus, info, last, savedTick, catalog }),
     [plcStatus, dbStatus, info, last, savedTick, catalog],
   );
-  const liveRecipe = useMemo(() => ({ status: recipeStatus,
+  const liveRecipe = useMemo(() => ({
     applying: recipeApplying, setApplying, draftDirty, setDraftDirty }),
-    [recipeStatus, recipeApplying, setApplying, draftDirty]);
+    [recipeApplying, setApplying, draftDirty]);
   return (
     <LiveContext.Provider value={live}>
       <ControlContext.Provider value={control}>
