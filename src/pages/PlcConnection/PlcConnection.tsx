@@ -58,7 +58,7 @@ export default function PlcConnection() {
   };
   return <div className="plc-connection-page">
     {contextHolder}
-    <PageHeader title="4 · Kết nối PLC" />
+    <PageHeader pageKey="/plc" />
     {diagnosticsError && <Alert type="error" showIcon title="Không tải được dữ liệu chẩn đoán PLC" description={diagnosticsError} />}
     <div className="plc-connection-columns">
       <div className="plc-connection-left">

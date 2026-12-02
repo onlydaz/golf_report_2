@@ -3,6 +3,9 @@ import { useContext, type ReactNode } from "react";
 import { Button } from "antd";
 import { FileTextOutlined } from "@ant-design/icons";
 import { OpenSystemLogs } from "./SystemLogDrawer";
+import GlobalAlarmBanner from "./GlobalAlarmBanner";
+import { useAuth } from "../app/AuthProvider";
+import { navigationFor, type NavigationKey } from "../lib/navigation";
 
 function Pill({ tone, text, title }: { tone: "connected" | "error" | "unverified"; text: string; title?: string }) {
   return (
@@ -13,14 +16,16 @@ function Pill({ tone, text, title }: { tone: "connected" | "error" | "unverified
   );
 }
 
-/** Page title with PLC / database status pills. */
-export default function PageHeader({ title, extra }: { title: string; extra?: ReactNode }) {
-  const { plcStatus, dbStatus, info } = useLive();
+/** Numbered workspace title with PLC status and shared actions. */
+export default function PageHeader({ title, pageKey, extra }: { title?: string; pageKey?: NavigationKey; extra?: ReactNode }) {
+  const { plcStatus, info } = useLive();
+  const { role } = useAuth();
+  const page = navigationFor(role).find(item => item.key === pageKey);
   const openLogs = useContext(OpenSystemLogs);
   const ip = info?.plcAddr.replace(/:\d+$/, "") ?? "";
   return (
-    <header className="page-heading">
-      <h1 className="page-title">{title}</h1>
+    <><header className="page-heading">
+      <h1 className="page-title">{page ? `${page.number} · ${page.label}` : title}</h1>
       <div className="page-status" aria-live="polite">
         {plcStatus?.state === "connected" ? (
           <Pill tone="connected" text={`PLC ${ip} · Đã kết nối`} />
@@ -29,16 +34,9 @@ export default function PageHeader({ title, extra }: { title: string; extra?: Re
         ) : (
           <Pill tone="unverified" text={`PLC ${ip} · Đang kết nối…`} />
         )}
-        {dbStatus.connected ? (
-          <Pill tone="connected" text="CSDL · Đã kết nối" title="Cơ sở dữ liệu · Đã kết nối" />
-        ) : dbStatus.error ? (
-          <Pill tone="error" text="CSDL · Mất kết nối" title={dbStatus.error} />
-        ) : (
-          <Pill tone="unverified" text="CSDL · Đang kết nối..." title="Cơ sở dữ liệu · Đang kết nối…" />
-        )}
         <Button icon={<FileTextOutlined />} onClick={() => openLogs?.()}>Nhật ký</Button>
       </div>
       {extra}
-    </header>
+    </header><GlobalAlarmBanner /></>
   );
 }

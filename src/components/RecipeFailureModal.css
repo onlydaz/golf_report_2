@@ -1,0 +1,6 @@
+.recipe-failure { overflow-wrap: anywhere; }
+.recipe-failure p { margin: 10px 0; }
+.recipe-failure table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+.recipe-failure caption { text-align: left; color: var(--c-navy-500); font-size: 12px; padding-bottom: 5px; }
+.recipe-failure th, .recipe-failure td { border: 1px solid var(--c-border, #d9d9d9); padding: 6px 8px; text-align: left; }
+.recipe-failure-affected { color: var(--c-ng-text); font-weight: 700; }

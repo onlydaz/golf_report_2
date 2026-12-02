@@ -1,4 +1,4 @@
-//! Confirmed production SKU, persisted separately from the recipe editor's selection.
+//! Production SKU is confirmed for this app run only; saved selections are never restored.
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Mutex};
 use tauri::{Emitter, State};
@@ -60,45 +60,18 @@ pub struct Production {
 
 impl Production {
     pub fn load(path: PathBuf) -> Self {
-        let result = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice::<SavedProduction>(&bytes)
-                .map_err(|e| e.to_string())
-                .and_then(|s| {
-                    s.selection.validate()?;
-                    if matches!(s.mode, Mode::Recipe { revision: Some(rev) } if rev <= 0) {
-                        return Err("Phiên bản công thức đã lưu không hợp lệ.".into());
-                    }
-                    Ok(Some(s))
-                }),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.to_string()),
-        };
-        if result.is_err() {
-            crate::logging::Entry::new("ERROR", "SKU", "production_load_failed", "Không đọc được SKU sản xuất đã lưu").send();
-        }
-        let (selection, mode, error) = match result {
-            Ok(s) => {
-                let error = s.as_ref().map(|_| UNCONFIRMED.to_string());
-                match s {
-                    Some(saved) => (Some(saved.selection), saved.mode, error),
-                    None => (None, Mode::default(), error),
-                }
-            }
-            Err(e) => (
-                None,
-                Mode::default(),
-                Some(format!("Không đọc được SKU sản xuất đã lưu: {e}")),
-            ),
-        };
+        // Called once by app setup, never by login, navigation or frontend remounts.
+        // Keep the persistence path for the existing confirmation commit, but ignore
+        // any previous selection: an operator must select a SKU after each startup.
         let started_at = chrono::Utc::now();
         Self {
             path,
             transition: tokio::sync::Mutex::new(()),
             confirmation: Mutex::new(None),
             state: Mutex::new(Snapshot {
-                selection,
-                mode,
-                error,
+                selection: None,
+                mode: Mode::default(),
+                error: Some(UNCONFIRMED.into()),
                 revision: 0,
                 session_id: format!("{}-0", started_at.to_rfc3339()),
                 session_started_at: started_at,

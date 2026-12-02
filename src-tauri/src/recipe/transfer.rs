@@ -5,6 +5,7 @@ use super::{
     model::Recipe,
 };
 use crate::plc::{PlcError, PlcHandle, PlcStatus};
+use super::failure::Failure;
 use serde::{Deserialize, Serialize};
 use std::{future::Future, time::Duration};
 use tokio::{
@@ -95,12 +96,14 @@ pub enum Outcome {
 pub struct TransferError {
     pub kind: Outcome,
     pub message: String,
+    pub failure: Failure,
 }
 impl TransferError {
     pub fn failed(message: impl Into<String>) -> Self {
         Self {
             kind: Outcome::Failed,
             message: message.into(),
+            failure: Failure::new("precondition", "Chưa đủ điều kiện nạp công thức; chưa xác nhận SKU.", "Kiểm tra cấu hình, công thức đã lưu và Nhật ký; liên hệ kỹ thuật nếu cần."),
         }
     }
     pub fn unknown(message: impl Into<String>) -> Self {
@@ -110,7 +113,14 @@ impl TransferError {
                 "Chưa xác định kết quả nạp. {} Không tự động nạp lại; hãy đối chiếu trạng thái PLC.",
                 message.into()
             ),
+            failure: Failure::new("unknown", "Chưa xác định kết quả thao tác công thức.", "Kiểm tra kết nối PLC và Nhật ký; backend sẽ đối chiếu handshake, không tự nạp lại."),
         }
+    }
+
+    pub fn evidence(mut self, failure: Failure) -> Self {
+        failure.log(&self.message);
+        self.failure = failure;
+        self
     }
 }
 
@@ -120,6 +130,7 @@ pub struct TransferReport {
     pub outcome: Outcome,
     pub message: String,
     pub handshake: Handshake,
+    pub failure: Option<Failure>,
 }
 
 #[derive(Serialize)]
@@ -157,7 +168,7 @@ struct Expected {
 
 pub struct RecipeTransfer {
     config: TransferConfig,
-    // Held throughout load/transfer/reconciliation. Some = last attempt requires explicit review.
+    // Held throughout load/transfer/reconciliation. Some = unresolved attempt.
     pending: Mutex<Option<Expected>>,
 }
 
@@ -165,7 +176,7 @@ impl RecipeTransfer {
     pub fn ensure_shutdown_safe(&self) -> Result<(), String> {
         let pending = self.pending.try_lock().map_err(|_| "Đang nạp/đối chiếu công thức PLC. Vui lòng chờ.")?;
         if pending.is_some() {
-            return Err("Handshake công thức chưa hoàn tất. Hãy kiểm tra và hoàn tất handshake PLC trước khi thoát.".into());
+            return Err("Backend đang chờ đối chiếu handshake công thức; chưa thể bắt đầu thao tác mới.".into());
         }
         Ok(())
     }
@@ -189,8 +200,8 @@ impl RecipeTransfer {
             .map_err(|_| TransferError::failed("Đang có thao tác công thức PLC. Vui lòng chờ."))?;
         self.config
             .check_commissioning()
-            .map_err(TransferError::failed)?;
-        let chunk_words = self.config.chunk_words().map_err(TransferError::failed)?;
+            .map_err(|message| TransferError::failed(message).evidence(Failure::new("commissioning", "Chưa đủ điều kiện kỹ thuật cho phép nạp Recipe; chưa ghi PLC.", "Kiểm tra xác nhận kỹ thuật và cấu hình nạp Recipe.")))?;
+        let chunk_words = self.config.chunk_words().map_err(|message| TransferError::failed(message).evidence(Failure::new("write_limit", "Chưa có giới hạn ghi Recipe hợp lệ; chưa ghi PLC.", "Kiểm tra cấu hình max_write_words đã được kỹ thuật xác nhận.")))?;
         if pending.is_some() {
             return Err(TransferError::unknown("Lần nạp trước chưa được đối chiếu."));
         }
@@ -211,11 +222,11 @@ impl RecipeTransfer {
         let initial = link
             .read(Instant::now() + ACK_TIMEOUT)
             .await
-            .map_err(TransferError::failed)?;
+            .map_err(|detail| TransferError::failed(detail).evidence(Failure::read()))?;
         if !initial.ready() {
             return Err(TransferError::failed(
                 "Chưa được phép nạp: cần PLC_Idle=1, PLC_Ack=0 và PC_Cmd=0. Chưa ghi công thức.",
-            ));
+            ).evidence(Failure::not_ready(&initial)));
         }
         let expected = Expected {
             sku: recipe.summary.sku,
@@ -226,45 +237,48 @@ impl RecipeTransfer {
                 outcome: Outcome::Success,
                 message: format!("PLC đã áp dụng {} · phiên bản {}. Đã xác nhận trạng thái hợp lệ, không ghi lại công thức.", expected.sku, expected.rev),
                 handshake: initial,
+                failure: None,
             });
         }
         *pending = Some(expected.clone());
         for (index, chunk) in words.chunks(chunk_words).enumerate() {
             let addr = RECIPE_BASE + (index * chunk_words) as u16;
             if let Err(e) = link.write_chunk(addr, chunk.to_vec()).await {
+                let mut failure = Failure::new("recipe_write", "Không xác nhận được ghi thông số Recipe; chưa gửi yêu cầu áp dụng.",
+                    "Kiểm tra vùng ghi thất bại, kết nối PLC và Nhật ký.");
+                let d = addr - crate::plc::registers::MODBUS_OFFSET;
+                failure.write_range = Some(format!("D{d}–D{}", d + chunk.len() as u16 - 1));
                 if matches!(e, PlcError::Exception { .. }) {
                     *pending = None; // No PC_Cmd=1 sent; PLC must not apply the staging area.
                     return Err(TransferError::failed(format!(
                         "Ghi khối D{addr} thất bại: {e}. Chưa gửi yêu cầu áp dụng; không tự ghi lại."
-                    )));
+                    )).evidence(failure));
                 }
                 return Err(TransferError::unknown(format!(
                     "Lỗi truyền khối D{addr}: {e}. Chưa gửi PC_Cmd=1."
-                )));
+                )).evidence(failure));
             }
         }
         let before_command = link
             .read(Instant::now() + ACK_TIMEOUT)
             .await
-            .map_err(TransferError::unknown)?;
+            .map_err(|detail| TransferError::unknown(detail).evidence(Failure::read()))?;
         if !before_command.ready() {
             if before_command.pc_cmd == 0 && before_command.plc_ack == 0 {
                 *pending = None;
                 return Err(TransferError::failed(
                     "PLC không còn cho phép đổi công thức. Chưa gửi PC_Cmd=1.",
-                ));
+                ).evidence(Failure::not_ready(&before_command)));
             }
             return Err(TransferError::unknown(
                 "Handshake đã thay đổi trong lúc ghi dữ liệu. Chưa gửi PC_Cmd=1.",
-            ));
+            ).evidence(Failure::not_ready(&before_command)));
         }
         // Set pending BEFORE sending; a lost FC06 response does not prove the write failed.
         link.write_cmd(1)
             .await
-            .map_err(|e| TransferError::unknown(format!("Không xác nhận được PC_Cmd=1: {e}.")))?;
-        let ack = wait_terminal(&mut link)
-            .await
-            .map_err(TransferError::unknown)?;
+            .map_err(|e| TransferError::unknown(format!("Không xác nhận được PC_Cmd=1: {e}.")).evidence(Failure::new("command_write", "Không xác nhận được lệnh yêu cầu áp dụng Recipe.", "Kiểm tra D20000 (PC_Cmd) và kết nối PLC; chưa xác định công thức đã được áp dụng.")))?;
+        let ack = wait_terminal(&mut link).await?;
         let report = finish(&mut link, ack, Some(&expected)).await?;
         if report.outcome != Outcome::Unknown {
             *pending = None;
@@ -315,7 +329,7 @@ impl RecipeTransfer {
         result
     }
 
-    /// Explicit operator action after an uncertain attempt or an interrupted app session.
+    /// Complete an unresolved handshake using only observed terminal evidence.
     /// Only completes a terminal handshake; never sends recipe data or PC_Cmd=1.
     pub async fn reconcile(&self, plc: &PlcHandle) -> Result<TransferReport, TransferError> {
         let mut pending = self
@@ -336,17 +350,18 @@ impl RecipeTransfer {
             let final_state = if h.plc_ack == 0 {
                 h
             } else {
-                wait_zero(&mut link).await.map_err(TransferError::unknown)?
+                wait_zero(&mut link).await?
             };
             TransferReport { outcome: Outcome::Unknown,
                 message: "Đã đọc lại PLC: PC_Cmd=0 và PLC_Ack=0. Không đủ bằng chứng xác nhận lần nạp trước; kiểm tra mã hàng/phiên bản đang áp dụng trước khi nạp tiếp.".into(),
-                handshake: final_state }
+                handshake: final_state, failure: None }
         } else {
             return Err(TransferError::unknown(
                 "PLC chưa trả ACK kết thúc hợp lệ. Giữ nguyên PC_Cmd; cần kỹ thuật viên kiểm tra Ladder, không tự reset.",
             ));
         };
-        // Explicit review + observed completed handshake permits a NEW operator-confirmed request.
+        // Observed completed handshake permits a NEW operator-confirmed request.
+        // Unknown results never confirm a production selection here.
         *pending = None;
         Ok(report)
     }
@@ -423,14 +438,14 @@ impl<'a> Link<'a> {
     }
 }
 
-async fn wait_terminal(link: &mut Link<'_>) -> Result<Handshake, String> {
+async fn wait_terminal(link: &mut Link<'_>) -> Result<Handshake, TransferError> {
     let deadline = Instant::now() + ACK_TIMEOUT;
     loop {
-        let h = link.read(deadline).await?;
+        let h = link.read(deadline).await.map_err(|detail| TransferError::unknown(detail).evidence(Failure::read()))?;
         if h.pc_cmd != 1 {
             crate::logging::Entry::new("ERROR", "Recipe", "handshake_command_changed", "PC_Cmd thay đổi ngoài trình tự nạp")
                 .detail(format!("stage=wait_terminal; pc_cmd={}; plc_ack={}", h.pc_cmd, h.plc_ack)).send();
-            return Err("PC_Cmd thay đổi ngoài trình tự đang nạp.".into());
+            return Err(TransferError::unknown("PC_Cmd thay đổi ngoài trình tự đang nạp.").evidence(Failure::new("command_changed", "PC_Cmd thay đổi ngoài trình tự nạp.", "Kiểm tra D20000 (PC_Cmd) và Ladder PLC.").handshake(&h).highlight(&["PC_Cmd"])));
         }
         if h.plc_ack == 1 || h.plc_ack >= 10 {
             return Ok(h);
@@ -438,38 +453,38 @@ async fn wait_terminal(link: &mut Link<'_>) -> Result<Handshake, String> {
         if h.plc_ack != 0 {
             crate::logging::Entry::new("ERROR", "Recipe", "handshake_ack_invalid", "PLC trả mã ACK công thức không được định nghĩa")
                 .detail(format!("stage=wait_terminal; plc_ack={}", h.plc_ack)).send();
-            return Err(format!(
+            return Err(TransferError::unknown(format!(
                 "PLC_Ack={} không được định nghĩa trong Excel.",
                 h.plc_ack
-            ));
+            )).evidence(Failure::new("ack_invalid", "PLC trả mã ACK chưa được định nghĩa trong Register Mapping.", "Kiểm tra D20001 (PLC_Ack) và Ladder PLC.").handshake(&h).highlight(&["PLC_Ack"])));
         }
+        sleep(POLL_DELAY.min(deadline.saturating_duration_since(Instant::now()))).await;
         if Instant::now() >= deadline {
             crate::logging::Entry::new("WARN", "Recipe", "handshake_terminal_timeout", "PLC chưa trả ACK kết thúc trong thời hạn")
                 .detail("stage=wait_terminal; timeout=3s").send();
-            return Err("PLC chưa trả ACK kết thúc sau 3 giây.".into());
+            return Err(TransferError::unknown("PLC chưa trả ACK kết thúc sau 3 giây.").evidence(Failure::new("ack_timeout", "PLC chưa phản hồi xác nhận công thức (3 giây).", "Kiểm tra D20001 (PLC_Ack); chưa xác định công thức đã được áp dụng.").handshake(&h).highlight(&["PLC_Ack"])));
         }
-        sleep(POLL_DELAY.min(deadline.saturating_duration_since(Instant::now()))).await;
     }
 }
 
-async fn wait_zero(link: &mut Link<'_>) -> Result<Handshake, String> {
+async fn wait_zero(link: &mut Link<'_>) -> Result<Handshake, TransferError> {
     let deadline = Instant::now() + ACK_TIMEOUT;
     loop {
-        let h = link.read(deadline).await?;
+        let h = link.read(deadline).await.map_err(|detail| TransferError::unknown(detail).evidence(Failure::read()))?;
         if h.pc_cmd != 0 {
             crate::logging::Entry::new("ERROR", "Recipe", "handshake_reset_changed", "PC_Cmd chưa về 0 hoặc đã thay đổi ngoài thao tác")
                 .detail(format!("stage=wait_zero; pc_cmd={}; plc_ack={}", h.pc_cmd, h.plc_ack)).send();
-            return Err("PC_Cmd chưa về 0 hoặc đã bị thay đổi ngoài thao tác này.".into());
+            return Err(TransferError::unknown("PC_Cmd chưa về 0 hoặc đã bị thay đổi ngoài thao tác này.").evidence(Failure::new("reset_changed", "PC_Cmd thay đổi ngoài trình tự kết thúc handshake.", "Kiểm tra D20000 (PC_Cmd) và Ladder PLC.").handshake(&h).highlight(&["PC_Cmd"])));
         }
         if h.plc_ack == 0 {
             return Ok(h);
         }
+        sleep(POLL_DELAY.min(deadline.saturating_duration_since(Instant::now()))).await;
         if Instant::now() >= deadline {
             crate::logging::Entry::new("WARN", "Recipe", "handshake_reset_timeout", "PLC_Ack chưa về 0; handshake chưa hoàn tất")
                 .detail(format!("stage=wait_zero; plc_ack={}; timeout=3s", h.plc_ack)).send();
-            return Err("PLC_Ack chưa về 0 sau 3 giây; handshake chưa hoàn tất.".into());
+            return Err(TransferError::unknown("PLC_Ack chưa về 0 sau 3 giây; handshake chưa hoàn tất.").evidence(Failure::new("reset_timeout", "PLC chưa kết thúc handshake (3 giây).", "Kiểm tra D20001 (PLC_Ack); backend sẽ tiếp tục đối chiếu khi đủ điều kiện.").handshake(&h).highlight(&["PLC_Ack"])));
         }
-        sleep(POLL_DELAY.min(deadline.saturating_duration_since(Instant::now()))).await;
     }
 }
 
@@ -486,15 +501,30 @@ async fn finish(
             .context(crate::logging::Context { sku: expected.map(|e| e.sku.clone()), ..Default::default() })
             .detail(format!("stage=terminal_ack; plc_ack={}; act_rev={}", ack.plc_ack, ack.act_rev)).send();
     }
+    let terminal_failure = if let Some(message) = &rejection {
+        let mut failure = Failure::new("plc_rejected", message.clone(), "Kiểm tra D20001 (PLC_Ack) và thông số Recipe theo mã lỗi.")
+            .handshake(&ack).highlight(&["PLC_Ack"]);
+        failure.evidence_label = "Trạng thái khi PLC trả lỗi";
+        Some(failure)
+    } else if !matched {
+        expected.map(|e| {
+            let mut failure = Failure::mismatch(&ack, &e.sku, e.rev);
+            failure.evidence_label = "Trạng thái khi PLC trả ACK";
+            failure
+        })
+    } else { None };
     let evidence = rejection
         .clone()
         .unwrap_or_else(|| format!("Đã đọc ACK={}", ack.plc_ack));
     link.write_cmd(0).await.map_err(|e| {
-        TransferError::unknown(format!("{evidence}; không xác nhận được PC_Cmd=0: {e}"))
+        TransferError::unknown(format!("{evidence}; không xác nhận được PC_Cmd=0: {e}")).evidence(
+            terminal_failure.clone().unwrap_or_else(|| Failure::new("reset_write", "Không xác nhận được lệnh kết thúc handshake.", "Kiểm tra D20000 (PC_Cmd) và kết nối PLC; backend sẽ đối chiếu khi đủ điều kiện.")))
     })?;
     let h = wait_zero(link)
         .await
-        .map_err(|e| TransferError::unknown(format!("{evidence}; {e}")))?;
+        .map_err(|e| {
+            if let Some(failure) = terminal_failure.clone() { e.evidence(failure) } else { e }
+        })?;
     let (outcome, message) = if let Some(message) = rejection {
         (Outcome::Failed, message)
     } else if matched && expected.is_some_and(|e| h.matches(e)) {
@@ -514,9 +544,14 @@ async fn finish(
             ),
         )
     };
+    let failure = if outcome == Outcome::Success { None } else {
+        terminal_failure.or_else(|| expected.map(|e| Failure::mismatch(&h, &e.sku, e.rev)))
+    };
+    if let Some(failure) = &failure { failure.log(&message); }
     Ok(TransferReport {
         outcome,
         message,
+        failure,
         handshake: h,
     })
 }

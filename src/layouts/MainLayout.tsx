@@ -5,23 +5,17 @@ import { Outlet, useLocation, useNavigate } from "react-router";
 import { useLive, useLiveRecipe } from "../app/LiveProvider";
 import { useAuth } from "../app/AuthProvider";
 import { roleLabel } from "../lib/auth";
+import { navigationFor } from "../lib/navigation";
 import { errorText } from "../lib/db";
 import ChangePasswordModal from "../components/ChangePasswordModal";
 import SystemLogDrawer, { OpenSystemLogs } from "../components/SystemLogDrawer";
+import AlarmDrawer, { OpenAlarms } from "../components/AlarmDrawer";
 import Login from "../pages/Login/Login";
 import type { MeasurementNavigation } from "../lib/useOpenStick";
 import logo from "../assets/logo-new-ocean.png";
 import "./MainLayout.css";
 
 const roleIcons = { OPERATOR: <UserOutlined />, LEADER: <TeamOutlined />, ADMIN: <SafetyCertificateOutlined /> };
-
-const items = [
-  { key: "/monitor", icon: <span className="sidebar-number">1</span>, label: "Giám sát" },
-  { key: "/history", icon: <span className="sidebar-number">2</span>, label: "Lịch sử" },
-  { key: "/reports", icon: <span className="sidebar-number">3</span>, label: "Báo cáo" },
-  { key: "/plc", icon: <span className="sidebar-number">4</span>, label: "Kết nối PLC" },
-  { key: "/recipe", icon: <span className="sidebar-number">5</span>, label: "Công thức đo" },
-];
 
 function DatabaseBanner() {
   const { dbStatus } = useLive();
@@ -43,6 +37,7 @@ export default function MainLayout() {
   const { user, role, notice, error, logout } = useAuth();
   const [loggingIn, setLoggingIn] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
+  const [alarmsOpen, setAlarmsOpen] = useState(false);
   const { applying } = useLiveRecipe();
   const [changingPassword, setChangingPassword] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -56,10 +51,9 @@ export default function MainLayout() {
     catch (e) { messages.error(errorText(e)); }
     finally { setLoggingOut(false); }
   };
-  const menuItems = items.filter(item => role !== "OPERATOR" || (item.key !== "/plc" && item.key !== "/recipe"));
-  if (role === "ADMIN") menuItems.push(
-    { key: "/users", icon: <span className="sidebar-number">6</span>, label: "Quản lý tài khoản" },
-  );
+  const menuItems = navigationFor(role).map(({ number, ...item }) => ({
+    ...item, icon: <span className="sidebar-number">{number}</span>,
+  }));
   const navigate = useNavigate();
   const { pathname, state } = useLocation();
   const selectedPath = pathname.startsWith("/measurements/")
@@ -67,6 +61,7 @@ export default function MainLayout() {
     : pathname;
   return (
     <OpenSystemLogs.Provider value={() => setLogsOpen(true)}>
+    <OpenAlarms.Provider value={() => setAlarmsOpen(true)}>
     <Layout className="app-layout">
       {holder}
       <Layout.Sider width={220} className="main-sider">
@@ -114,7 +109,9 @@ export default function MainLayout() {
       {changingPassword && user && <ChangePasswordModal key={user.id} onClose={() => setChangingPassword(false)} />}
       {loggingIn && <Login onClose={() => setLoggingIn(false)} />}
       <SystemLogDrawer open={logsOpen} onClose={() => setLogsOpen(false)} />
+      <AlarmDrawer open={alarmsOpen} onClose={() => setAlarmsOpen(false)} />
     </Layout>
+    </OpenAlarms.Provider>
     </OpenSystemLogs.Provider>
   );
 }

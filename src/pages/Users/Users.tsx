@@ -59,7 +59,7 @@ export default function Users() {
     finally { setChanging(undefined); }
   };
   return <div>
-    {holder}<PageHeader title="6 · Quản lý tài khoản" />
+    {holder}<PageHeader pageKey="/users" />
     {error && <Alert type="error" showIcon title={error} className="auth-error" action={<Button onClick={() => setVersion(v => v + 1)}>Thử lại</Button>} />}
     <Card className="section-card" title="Danh sách tài khoản" extra={<Button type="primary" icon={<UserAddOutlined />} onClick={() => setEdit({ kind: "create" })}>Thêm nhân viên</Button>}>
       <Table<User> className="users-table" rowKey="id" dataSource={data} loading={loading} pagination={false} scroll={{ x: 1000 }} columns={[

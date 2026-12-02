@@ -4,7 +4,7 @@ use serde::Serialize;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{sleep, timeout};
 use tokio_modbus::client::{tcp, Client, Context, Reader, Writer};
-use tokio_modbus::Slave;
+use tokio_modbus::{Request, Response, Slave};
 
 use super::{PlcConfig, PlcError, PlcHandle};
 
@@ -179,7 +179,24 @@ async fn execute(ctx: &mut Context, op: &PlcOp, req_timeout: Duration) -> Result
     let fut = async {
         Ok::<_, tokio_modbus::Error>(match op {
             PlcOp::ReadCoils { addr, count } => {
-                ctx.read_coils(*addr, *count).await?.map(PlcValue::Bits)
+                // Reader::read_coils in tokio-modbus 0.17 debug-asserts on short replies
+                // and truncates padding. Validate the decoded byte count before truncating
+                // so a malformed response is an error in both debug and release builds.
+                match ctx.call(Request::ReadCoils(*addr, *count)).await? {
+                    Ok(Response::ReadCoils(mut coils)) => {
+                        let requested = usize::from(*count);
+                        let padded = requested.div_ceil(8) * 8;
+                        if coils.len() != padded {
+                            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData,
+                                "FC01 response has an unexpected coil byte count").into());
+                        }
+                        coils.truncate(requested);
+                        Ok(PlcValue::Bits(coils))
+                    }
+                    Err(code) => Err(code),
+                    Ok(_) => return Err(std::io::Error::new(std::io::ErrorKind::InvalidData,
+                        "unexpected FC01 response").into()),
+                }
             }
             PlcOp::ReadDiscreteInputs { addr, count } => {
                 ctx.read_discrete_inputs(*addr, *count).await?.map(PlcValue::Bits)

@@ -6,6 +6,7 @@ import Reports from "../pages/Reports/Reports";
 import PlcConnection from "../pages/PlcConnection/PlcConnection";
 import Recipe from "../pages/Recipe/Recipe";
 import Users from "../pages/Users/Users";
+import Alarm from "../pages/Alarm/Alarm";
 import { useAuth } from "./AuthProvider";
 import MeasurementDetail from "../pages/MeasurementDetail/MeasurementDetail";
 import type { MeasurementNavigation } from "../lib/useOpenStick";
@@ -34,6 +35,7 @@ export default function Workspace() {
         <Route path="/monitor" element={<Monitor />} />
         <Route path="/history" element={<History />} />
         <Route path="/reports" element={<Reports />} />
+        <Route path="/alarms" element={<Alarm />} />
         <Route path="/plc" element={role !== "OPERATOR" ? <PlcConnection /> : <Navigate to="/monitor" replace />} />
         <Route path="/recipe" element={role !== "OPERATOR" ? <Recipe key={user?.id} /> : <Navigate to="/monitor" replace />} />
         <Route path="/users" element={user?.role === "ADMIN" ? <Users /> : <Navigate to="/monitor" replace />} />

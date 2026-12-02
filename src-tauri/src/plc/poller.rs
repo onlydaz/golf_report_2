@@ -16,6 +16,7 @@ use super::control::{read_control_area, ControlArea};
 use super::record::StickRecord;
 use super::registers::{control, record};
 use super::{PlcError, PlcHandle, PlcStatus};
+use super::alarm_polling::{AlarmPolling, PollingSnapshot, Quality};
 
 #[derive(Debug, Clone)]
 pub enum PollEvent {
@@ -79,10 +80,27 @@ pub async fn run_poller<F, Fut>(
 pub async fn run_poller_with_shutdown<F, Fut>(
     plc: PlcHandle,
     period: Duration,
+    emit: impl FnMut(PollEvent),
+    save: F,
+    pause: watch::Receiver<bool>,
+    paused: watch::Sender<bool>,
+) where
+    F: FnMut(StickRecord) -> Fut,
+    Fut: Future<Output = ()>,
+{
+    run_poller_with_alarm(plc, period, emit, save, pause, paused, None, |_| {}).await;
+}
+
+/// The same collection loop, with one optional read-only region at its safe boundary.
+pub async fn run_poller_with_alarm<F, Fut>(
+    plc: PlcHandle,
+    period: Duration,
     mut emit: impl FnMut(PollEvent),
     mut save: F,
     mut pause: watch::Receiver<bool>,
     paused: watch::Sender<bool>,
+    alarm: Option<AlarmPolling>,
+    mut receive_alarm: impl FnMut(PollingSnapshot),
 ) where
     F: FnMut(StickRecord) -> Fut,
     Fut: Future<Output = ()>,
@@ -96,6 +114,14 @@ pub async fn run_poller_with_shutdown<F, Fut>(
     let mut pending_log_record: Option<(i32, i32)> = None;
 
     loop {
+        if let Some(alarm) = &alarm {
+            if let Some(snapshot) = alarm.stale() { receive_alarm(snapshot); }
+            if *pause.borrow() {
+                if let Some(snapshot) = alarm.mark(Quality::Paused, Some("Tạm hoãn Alarm cho thao tác Recipe/SKU hoặc thoát an toàn.".into())) {
+                    receive_alarm(snapshot);
+                }
+            }
+        }
         // A production boundary must also observe PLC clearing DataReady after ACK.
         // Resuming with prev_ready=0 preserves detection of the next measurement.
         if pending_ack.is_none()
@@ -136,6 +162,9 @@ pub async fn run_poller_with_shutdown<F, Fut>(
             },
             Err(e) => {
                 crate::logging::collection_error("control_read_failed", &e, None);
+                if let Some(alarm) = &alarm {
+                    if let Some(snapshot) = alarm.mark(Quality::Error, Some("Đang ưu tiên khôi phục đọc dữ liệu PLC.".into())) { receive_alarm(snapshot); }
+                }
                 emit(PollEvent::Error(e));
                 continue;
             }
@@ -146,6 +175,9 @@ pub async fn run_poller_with_shutdown<F, Fut>(
 
         // Retry only the ack; the record is already saved.
         if let Some(count) = pending_ack {
+            if let Some(alarm) = &alarm {
+                if let Some(snapshot) = alarm.mark(Quality::Waiting, Some("Đang ưu tiên hoàn tất ACK kết quả đo.".into())) { receive_alarm(snapshot); }
+            }
             match ack(&plc, count).await {
                 Ok(()) => {
                     pending_ack = None;
@@ -167,6 +199,9 @@ pub async fn run_poller_with_shutdown<F, Fut>(
         }
 
         if is_rising(prev_ready, now) {
+            if let Some(alarm) = &alarm {
+                if let Some(snapshot) = alarm.mark(Quality::Waiting, Some("Đang ưu tiên đọc, lưu và ACK kết quả đo.".into())) { receive_alarm(snapshot); }
+            }
             let read_started = Instant::now();
             let result = read_record0(&plc).await;
             emit(PollEvent::ReadDiagnostics { elapsed_ms: read_started.elapsed().as_secs_f64() * 1000.0, failed: result.is_err() });
@@ -203,6 +238,13 @@ pub async fn run_poller_with_shutdown<F, Fut>(
             }
         }
         prev_ready = Some(now);
+        // Do not read Alarm between record/save/ACK, during pending ACK or before PLC clears DataReady.
+        // Recipe waits for paused=true from this exact loop, so no Alarm read can enter its handshake.
+        if pending_ack.is_none() && prev_ready == Some(0) && !*pause.borrow() {
+            if let Some(alarm) = &alarm {
+                if let Some(snapshot) = alarm.read_due(&plc, &pause).await { receive_alarm(snapshot); }
+            }
+        }
     }
 }
 

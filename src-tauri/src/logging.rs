@@ -37,7 +37,23 @@ enum Message {
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AlarmContext {
+    pub address: u16,
+    pub name: String,
+    /// Historical WORD entries only. New Alarm events use coil_state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coil_state: Option<bool>,
+    pub first_observed_at: Option<DateTime<Utc>>,
+    pub observation_gap: bool,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Context {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alarm: Option<AlarmContext>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record_seq: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -50,7 +66,7 @@ pub struct Context {
 impl Context {
     pub fn record(r: &crate::plc::record::StickRecord, sku: &str, session: &str) -> Self {
         Self { record_seq: Some(r.record_seq), stick_no: Some(r.stick_no),
-            sku: Some(sku.to_owned()), production_session: Some(session.to_owned()) }
+            sku: Some(sku.to_owned()), production_session: Some(session.to_owned()), ..Default::default() }
     }
 }
 
@@ -271,6 +287,7 @@ pub struct Filter {
     group: Option<String>,
     groups: Option<Vec<String>>,
     search: Option<String>,
+    events: Option<Vec<String>>,
 }
 impl Filter {
     fn validate(&mut self) -> Result<(), String> {
@@ -278,6 +295,9 @@ impl Filter {
             return Err("Khoảng thời gian không hợp lệ.".into());
         }
         if self.search.as_ref().is_some_and(|s| s.len() > 512) { return Err("Nội dung tìm kiếm quá dài.".into()); }
+        if self.events.as_ref().is_some_and(|events| events.len() > 16 || events.iter().any(|event| event.len() > 100)) {
+            return Err("Bộ lọc sự kiện không hợp lệ.".into());
+        }
         self.search = self.search.as_ref().map(|s| s.trim().to_lowercase());
         Ok(())
     }
@@ -286,10 +306,12 @@ impl Filter {
             && self.level.as_ref().is_none_or(|v| *v == entry.level)
             && self.group.as_ref().is_none_or(|v| *v == entry.group)
             && self.groups.as_ref().is_none_or(|groups| groups.contains(&entry.group))
+            && self.events.as_ref().is_none_or(|events| events.contains(&entry.event))
             && self.search.as_ref().is_none_or(|v| {
-                format!("{} {} {} {}", entry.message, entry.context.sku.as_deref().unwrap_or_default(),
+                format!("{} {} {} {} {}", entry.message, entry.context.sku.as_deref().unwrap_or_default(),
                     entry.context.record_seq.map(|n| n.to_string()).unwrap_or_default(),
-                    entry.context.stick_no.map(|n| n.to_string()).unwrap_or_default()).to_lowercase().contains(v)
+                    entry.context.stick_no.map(|n| n.to_string()).unwrap_or_default(),
+                    entry.context.alarm.as_ref().map(|a| format!("{} {} {}", if a.coil_state.is_some() { "Coil" } else { "D" }, a.address, a.name)).unwrap_or_default()).to_lowercase().contains(v)
             })
     }
 }
@@ -349,8 +371,10 @@ pub async fn logs_list(auth: State<'_, Auth>, db: State<'_, DbPool>, mut filter:
     let _access = auth.require(&db, Role::Operator).await?;
     filter.validate()?;
     let files = files()?;
-    let _read = files.reads.try_acquire().map_err(|_| "Nhật ký đang được đọc hoặc xuất. Vui lòng thử lại.".to_owned())?;
+    // Queue competing readers instead of failing when another view is reading/exporting.
+    let read = files.reads.acquire().await.map_err(|_| "Không đọc được nhật ký.".to_owned())?;
     tauri::async_runtime::spawn_blocking(move || -> Result<Page, String> {
+        let _read = read; // Keep the permit until the scan ends, even if the caller is cancelled.
         let mut snapshot = snapshot(files)?;
         let mut total = 0usize;
         scan(&mut snapshot, |e| { if filter.matches(&e) { total += 1; } Ok(()) })?;
@@ -374,8 +398,9 @@ pub async fn logs_list(auth: State<'_, Auth>, db: State<'_, DbPool>, mut filter:
 pub async fn logs_detail(auth: State<'_, Auth>, db: State<'_, DbPool>, id: String) -> Result<Entry, String> {
     let _access = auth.require(&db, Role::Leader).await?;
     let files = files()?;
-    let _read = files.reads.try_acquire().map_err(|_| "Nhật ký đang bận. Vui lòng thử lại.".to_owned())?;
+    let read = files.reads.acquire().await.map_err(|_| "Không đọc được nhật ký.".to_owned())?;
     let entry = tauri::async_runtime::spawn_blocking(move || {
+        let _read = read;
         let mut found = None;
         scan(&mut snapshot(files)?, |e| { if e.id == id { found = Some(e); } Ok(()) })?;
         found.ok_or_else(|| "Nhật ký không còn được lưu.".to_owned())
@@ -397,8 +422,9 @@ pub async fn logs_export(app: tauri::AppHandle, auth: State<'_, Auth>, db: State
     let _access = auth.require(&db, Role::Leader).await?;
     let actor = _access.log_actor();
     let files = files()?;
-    let _read = files.reads.try_acquire().map_err(|_| "Nhật ký đang bận. Vui lòng thử lại.".to_owned())?;
+    let read = files.reads.acquire().await.map_err(|_| "Không đọc được nhật ký.".to_owned())?;
     let count = tauri::async_runtime::spawn_blocking(move || -> Result<usize, String> {
+        let _read = read;
         // Prevent overwriting the source logs (including aliases/symlinks to their directory).
         let parent = destination.parent().and_then(|p| p.canonicalize().ok()).ok_or_else(|| "Thư mục xuất không hợp lệ.".to_owned())?;
         let log_dir = files.dir.as_ref().and_then(|p| p.canonicalize().ok());
@@ -461,7 +487,7 @@ pub async fn logs_frontend_event(auth: State<'_, Auth>, db: State<'_, DbPool>, e
     };
     let _access = auth.require(&db, minimum).await?;
     let operation = match operation.as_str() {
-        "report" | "history" | "measurement" | "recipe" | "catalog" | "production" | "plc" | "database" | "app_info" | "auth" | "events" => operation,
+        "report" | "history" | "measurement" | "recipe" | "catalog" | "production" | "plc" | "database" | "app_info" | "auth" | "events" | "alarm" => operation,
         _ => return Err("Thao tác nhật ký không hợp lệ.".into()),
     };
     let safe_sku = |value: Option<String>| value.filter(|s| s.len() <= 20 && s.is_ascii() && !s.chars().any(char::is_control));

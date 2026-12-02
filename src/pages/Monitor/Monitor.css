@@ -5,13 +5,16 @@
 
 /* Top row: SKU, machine state, OK, NG, total, per station. */
 .monitor-top {
-  display: grid; gap: 10px;
-  grid-template-columns: minmax(0,1.1fr) minmax(0,1.25fr) minmax(0,.85fr) minmax(0,.85fr) minmax(0,1fr) minmax(0,1.65fr);
+  display: grid; gap: 10px; align-items: stretch;
+  grid-template-columns: minmax(0,1.3fr) minmax(0,1.05fr) minmax(0,.85fr) minmax(0,.85fr) minmax(0,1fr) minmax(0,1.65fr);
 }
 .monitor-top > .ant-card > .ant-card-body { padding: 16px 14px; height: 100%; }
 .monitor-sku { display: block; font-size: 20px; color: var(--c-navy-800); overflow-wrap: anywhere; }
-.monitor-sku-actions { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 24px; margin-top: 7px; }
-.monitor-sku-actions small { font-size: 12px; color: var(--c-navy-500); }
+.monitor-sku-unconfirmed { font-size: 16px; font-weight: 600; }
+.monitor-sku-notice { display: block; margin-top: 6px; color: var(--c-navy-500); overflow-wrap: anywhere; }
+.monitor-sku-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; min-height: 24px; margin-top: 7px; }
+.monitor-sku-actions small { flex: 1 1 auto; min-width: 0; max-width: 100%; font-size: 12px; color: var(--c-navy-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.monitor-sku-actions .ant-btn { flex-shrink: 0; }
 .monitor-sku-selection { display: flex; flex-direction: column; gap: 16px; padding-top: 8px; }
 .monitor-count > .ant-card-body > strong {
   display: block; font-family: var(--font-display); font-size: clamp(30px, 2.7vw, 40px); line-height: 1.1;

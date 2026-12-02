@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { RecipeFailure } from "./recipeFailure";
 import { listen } from "@tauri-apps/api/event";
 
 export type StationName = "butt" | "tip";
@@ -74,6 +75,7 @@ export interface RecipeTransferReport {
   outcome: "success" | "failed" | "unknown";
   message: string;
   handshake?: RecipeHandshake;
+  failure?: RecipeFailure | null;
 }
 
 /** An IPC failure is not evidence that the PLC rejected or never received a write. */
@@ -115,7 +117,6 @@ export const recipeApi = {
   }),
   plcStatus: () => invoke<RecipePlcStatus>("recipe_plc_status"),
   apply: (sku: string, recipeRev: number) => invoke<RecipeTransferReport>("recipe_apply", { sku, recipeRev }),
-  reconcile: () => invoke<RecipeTransferReport>("recipe_reconcile"),
 };
 
 export const emptyPoint = (): RecipePoint => ({

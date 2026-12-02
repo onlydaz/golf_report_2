@@ -71,7 +71,11 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const productionRef = useRef<ProductionSnapshot | undefined>(undefined);
   const receiveProduction = (next: ProductionSnapshot) => {
     const previous = productionRef.current;
-    if (previous && next.revision <= previous.revision) return;
+    // Production.get() can invalidate a confirmation immediately on connection
+    // change, before the status task publishes a new revision. Accept that loss
+    // of confirmation, but never restore confirmation from an equal revision.
+    if (previous && (next.revision < previous.revision
+      || (next.revision === previous.revision && (previous.error != null || next.error == null)))) return;
     productionRef.current = next;
     setProduction(next);
     if (previous?.sessionId !== next.sessionId) {

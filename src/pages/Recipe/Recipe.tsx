@@ -5,11 +5,12 @@ import { useBlocker } from "react-router";
 import { isTauri } from "@tauri-apps/api/core";
 import PageHeader from "../../components/PageHeader";
 import ProductionConfirmation from "../../components/ProductionConfirmation";
+import { useRecipeFailureModal } from "../../components/RecipeFailureModal";
 import { useLive, useLiveRecipe, useProduction } from "../../app/LiveProvider";
 import { useAuth } from "../../app/AuthProvider";
 import { errorText } from "../../lib/db";
 import { logLoadFailure } from "../../lib/logging";
-import { customerOptions, recipeApi, recipeErrors, recipeApplyBlockReason, transferFailure } from "../../lib/recipe";
+import { customerOptions, recipeApi, recipeErrors, recipeApplyBlockReason } from "../../lib/recipe";
 import type { Recipe as RecipeData, RecipePoint, RecipeStation, StationName, RecipeTransferReport } from "../../lib/recipe";
 import { CatalogModal, CopyRecipeModal } from "./RecipeModals";
 import "./Recipe.css";
@@ -64,7 +65,7 @@ function StationEditor({ name, station, disabled, onChange }: {
               index === row.index ? { ...point, [field.key]: value } : point) })} />,
         })),
       ]} />
-    <p className="recipe-help">P0–P9 tương ứng index 0–9. Chỉ nhập điểm đang sử dụng; các điểm còn lại ghi 0 khi nạp PLC. Đổi số điểm hoặc bỏ qua trạm không xóa thông số đã nhập.</p>
+    <p className="recipe-help">Chỉ nhập thông số tại các điểm đo được sử dụng.</p>
   </div>;
 }
 
@@ -76,6 +77,7 @@ export default function Recipe() {
   const production = useProduction();
   const [messages, messageHolder] = message.useMessage();
   const [modal, modalHolder] = Modal.useModal();
+  const failureModal = useRecipeFailureModal();
   const list = catalog.data ?? [];
   const [customer, setCustomer] = useState<string>();
   const [copyOpen, setCopyOpen] = useState(false);
@@ -96,7 +98,6 @@ export default function Recipe() {
   const busy = loading || saving || applying || copying;
   const writing = saving || applying;
   const plcConnected = plcStatus?.state === "connected";
-  const changeAllowed = !plcConnected || !plcRecipe?.handshake ? null : plcRecipe.handshake.plcIdle === 1;
   const applyBlocked = recipeApplyBlockReason(saved, dirty, dbStatus.connected, plcConnected, busy, plcRecipe)
     ?? (loadError ? "Không tải được công thức. Hãy tải lại." : null);
   const errors = draft ? recipeErrors(draft) : [];
@@ -122,21 +123,18 @@ export default function Recipe() {
     return () => window.removeEventListener("beforeunload", beforeUnload);
   }, []);
 
-  const runTransfer = async (reconcile = false) => {
-    if (!canEdit || transferInFlight.current || busy || (!reconcile && (applyBlocked || !saved))) return;
+  const runTransfer = async () => {
+    if (!canEdit || transferInFlight.current || busy || applyBlocked || !saved) return;
     transferInFlight.current = true;
     setApplying(true); setTransferNotice(undefined);
     try {
-      const report = reconcile ? await recipeApi.reconcile() : await recipeApi.apply(saved!.sku, saved!.recipeRev);
-      setTransferNotice(report);
-      if (report.outcome === "success") messages.success(report.message);
-      else if (report.outcome === "failed") messages.error(report.message);
-      else messages.warning(report.message);
+      const report = await recipeApi.apply(saved.sku, saved.recipeRev);
+      if (report.outcome === "success") {
+        setTransferNotice(report);
+        messages.success(report.message);
+      } else failureModal.show(saved.sku, report);
     } catch (error) {
-      const report = transferFailure(error);
-      setTransferNotice(report);
-      if (report.outcome === "unknown") messages.warning(report.message);
-      else messages.error(report.message);
+      failureModal.show(saved.sku, error);
     } finally {
       transferInFlight.current = false; setApplying(false);
     }
@@ -194,13 +192,13 @@ export default function Recipe() {
   const applyButton = canEdit && <Popconfirm title={`Nạp hoặc xác nhận sử dụng ${saved?.sku ?? ""} · phiên bản ${saved?.recipeRev ?? ""}?`}
     description="Dùng bản đã lưu. Nếu PLC đã áp dụng đúng công thức, hệ thống chỉ xác nhận sử dụng, không ghi lại."
     okText="Xác nhận" cancelText="Hủy" disabled={!!applyBlocked} onConfirm={() => runTransfer()}>
-    <Button loading={applying} disabled={!!applyBlocked} title={applyBlocked ?? undefined}>Nạp xuống PLC</Button>
+    <Button type="primary" loading={applying} disabled={!!applyBlocked} title={applyBlocked ?? undefined}>Nạp xuống PLC</Button>
   </Popconfirm>;
 
   return <div className="recipe-page">
-    {messageHolder}{modalHolder}
-    <PageHeader title="5 · Công thức đo" />
-    <Card className="section-card" title="Lựa chọn mã hàng" extra={canEdit && <Space wrap>
+    {messageHolder}{modalHolder}{failureModal.holder}
+    <PageHeader pageKey="/recipe" />
+    <Card className="section-card" title="Chọn mã hàng" extra={canEdit && <Space wrap>
       {draft && saved && !loadError && <Button icon={<CopyOutlined />} disabled={busy || !dbStatus.connected}
         onClick={() => setCopyOpen(true)}>Sao chép công thức</Button>}
       {canManageCatalog && <Button icon={<SettingOutlined />} disabled={busy || !dbStatus.connected} onClick={() => setCatalogOpen(true)}>Quản lý mã hàng</Button>}
@@ -219,8 +217,8 @@ export default function Recipe() {
         </label>
         {canEdit && saved && <div className="recipe-summary">
           <Space wrap>
-            <Tag color={saved.configured ? "green" : "gold"}>{saved.configured ? "Đã thiết lập" : "Chưa thiết lập"}</Tag>
-            {saved.configured && <Tag>Phiên bản đã lưu: {saved.recipeRev}</Tag>}
+            <Tag color={saved.configured ? "green" : "gold"}>{saved.configured ? "Đã lưu công thức" : "Chưa thiết lập"}</Tag>
+            {saved.configured && <Tag>Phiên bản: {saved.recipeRev}</Tag>}
             {dirty && <Tag color="orange">Có thay đổi chưa lưu</Tag>}</Space>
         </div>}
       </div>
@@ -234,21 +232,14 @@ export default function Recipe() {
     {saveError && <Alert type="error" showIcon title="Lưu công thức thất bại" description={saveError} />}
     <Card className="section-card" title="Công thức đang áp dụng trên PLC">
       <div className="recipe-plc-summary">
-        <div><span>Mã hàng đang áp dụng</span><strong>{plcConnected ? plcRecipe?.handshake?.actSku || "—" : "—"}</strong></div>
+        <div><span>SKU trên PLC</span><strong>{plcConnected ? plcRecipe?.handshake?.actSku || "—" : "—"}</strong></div>
         <div><span>Phiên bản trên PLC</span><strong>{plcConnected ? plcRecipe?.handshake?.actRev ?? "—" : "—"}</strong></div>
-        <div><span>Cho phép đổi công thức</span><strong className="recipe-change-status" data-allowed={changeAllowed ?? "unknown"}>
-          {changeAllowed === null ? "Chưa xác định" : changeAllowed ? "Có" : "Không"}
+        <div><span>Trạng thái nạp công thức</span><strong className="recipe-change-status" data-allowed={!applyBlocked}>
+          {applyBlocked ? "Chưa sẵn sàng" : "Sẵn sàng"}
         </strong></div>
       </div>
-      {canEdit && plcRecipe?.commissioned && <p className="recipe-help">Xác nhận kỹ thuật: {plcRecipe.confirmationReference}
-        {!plcRecipe.blockedReason && <> · Tối đa {plcRecipe.maxWriteWords} WORD/lệnh ghi.</>}</p>}
       {applyBlocked && applyBlocked !== "PLC chưa kết nối." && <Alert className="recipe-plc-condition" type="info" showIcon title={applyBlocked} />}
-      {canEdit && (plcRecipe?.needsReconcile || transferNotice?.outcome === "unknown") && <Popconfirm
-        title="Kiểm tra và hoàn tất handshake còn dang dở?" description="Đọc lại PLC; có thể ghi PC_Cmd=0 khi đã có ACK kết thúc và chờ PLC_Ack về 0. Không gửi lại công thức."
-        okText="Kiểm tra và hoàn tất" cancelText="Hủy" onConfirm={() => runTransfer(true)}
-        disabled={busy || !plcConnected || !plcRecipe?.commissioned || plcRecipe.busy}>
-        <Button className="recipe-reconcile" loading={applying} disabled={busy || !plcConnected || !plcRecipe?.commissioned || plcRecipe.busy}>Kiểm tra và hoàn tất handshake PLC</Button>
-      </Popconfirm>}
+      {plcRecipe?.needsReconcile && <p className="recipe-help">Backend đang chờ đủ điều kiện để đối chiếu handshake PLC.</p>}
     </Card>
     {transferNotice && <Alert showIcon type={transferNotice.outcome === "success" ? "success" : transferNotice.outcome === "failed" ? "error" : "warning"}
       title={transferNotice.outcome === "success" ? "Đã xác nhận công thức sản xuất" : transferNotice.outcome === "failed" ? "Nạp công thức thất bại" : "Chưa xác định kết quả nạp"}
@@ -261,7 +252,7 @@ export default function Recipe() {
       </Card>
     </Spin>
     {canEdit && <div className="recipe-actions">
-      <span>Thông số được lưu theo mã hàng và áp dụng chung cho hai trạm.</span>
+      <span>Lưu công thức theo SKU, bao gồm cả BUTT và TIP.</span>
       <Space>{applyButton}
         <Button type="primary" loading={saving} disabled={!draft || !dirty || busy || !!loadError || !dbStatus.connected} onClick={save}>Lưu công thức</Button></Space>
     </div>}

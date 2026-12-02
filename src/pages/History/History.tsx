@@ -45,7 +45,7 @@ const skuColumns: ColumnsType<SkuSummary> = [
 ];
 
 export default function History() {
-  const { dbStatus, catalog } = useLive();
+  const { dbStatus } = useLive();
   const connected = dbStatus.connected;
   const [draft, setDraft] = useState<Draft>({});
   const [filter, setFilter] = useState<StickFilter>({});
@@ -103,11 +103,11 @@ export default function History() {
   const total = sticks.data?.total ?? 0;
   const shownFrom = total ? (page - 1) * PAGE_SIZE + 1 : 0;
   const shownTo = Math.min(page * PAGE_SIZE, total);
-  const error = stats.error || skus.error || sticks.error || skuOptions.error || catalog.error;
+  const error = stats.error || skus.error || sticks.error || skuOptions.error;
 
   return (
     <div className="history-page">
-      <PageHeader title="2 · Lịch sử" />
+      <PageHeader pageKey="/history" />
 
       <Card className="section-card history-filters">
         <form
@@ -132,8 +132,8 @@ export default function History() {
               allowClear
               placeholder="Tất cả SKU"
               value={draft.productCode}
-              loading={skuOptions.loading || catalog.loading}
-              options={skuFilterOptions(catalog.data ?? [], (skuOptions.data ?? []).map(row => row.productCode))}
+              loading={skuOptions.loading}
+              options={skuFilterOptions([], (skuOptions.data ?? []).map(row => row.productCode))}
               onChange={(v) => setDraft((d) => ({ ...d, productCode: v }))}
             />
           </label>

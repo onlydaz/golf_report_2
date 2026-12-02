@@ -1,4 +1,5 @@
 mod app_info;
+mod alarm;
 mod auth;
 mod config;
 mod db;
@@ -12,7 +13,7 @@ use tauri::{Emitter, Manager};
 use std::sync::{Arc, Mutex, atomic::Ordering};
 
 use config::AppConfig;
-use plc::{commands::*, run_poller_with_shutdown, spawn_plc_actor, PlcConfig, PollEvent};
+use plc::{commands::*, run_poller_with_alarm, spawn_plc_actor, PlcConfig, PollEvent};
 
 /// Max wait for the DB save before acknowledging the PLC anyway.
 const SAVE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -32,6 +33,7 @@ pub fn run() {
             let started_at = chrono::Utc::now();
             let app_cfg = AppConfig::load();
             app.manage(production::Production::load(app.path().app_config_dir()?.join("production-sku.json")));
+            app.manage(alarm::Alarm::load(app.path().app_config_dir()?.join("alarm-config.json")));
             let (lifecycle, mut exit_rx) = shutdown::Shutdown::new();
             app.manage(lifecycle.clone());
             app.manage(recipe::transfer::RecipeTransfer::new(app_cfg.recipe_transfer));
@@ -75,18 +77,26 @@ pub fn run() {
 
             // Forward connection status changes to the frontend.
             let mut status_rx = plc.subscribe_status();
+            let mut alarm_pause = lifecycle.pause.subscribe();
             let app_handle = app.handle().clone();
             let status_diagnostics = diagnostics.clone();
             tauri::async_runtime::spawn(async move {
+                let mut previous_status = None;
                 loop {
                     let status = status_rx.borrow_and_update().clone();
-                    if status != plc::PlcStatus::Connected {
-                        app_handle.state::<production::Production>().uncertain(&app_handle);
+                    app_handle.state::<alarm::Alarm>().connection(&app_handle, &status, *alarm_pause.borrow_and_update());
+                    // Pause changes update Alarm only; preserve the original PLC/production event semantics.
+                    if previous_status.as_ref() != Some(&status) {
+                        if status != plc::PlcStatus::Connected {
+                            app_handle.state::<production::Production>().uncertain(&app_handle);
+                        }
+                        let _ = app_handle.emit("plc://diagnostics", status_diagnostics.status(status.clone()));
+                        let _ = app_handle.emit("plc://status", &status);
+                        previous_status = Some(status);
                     }
-                    let _ = app_handle.emit("plc://diagnostics", status_diagnostics.status(status.clone()));
-                    let _ = app_handle.emit("plc://status", status);
-                    if status_rx.changed().await.is_err() {
-                        break;
+                    tokio::select! {
+                        result = status_rx.changed() => { if result.is_err() { break; } },
+                        result = alarm_pause.changed() => { if result.is_err() { break; } },
                     }
                 }
             });
@@ -148,14 +158,20 @@ pub fn run() {
                 }
             };
             let poller_plc = plc.clone();
+            let alarm_polling = app.state::<alarm::Alarm>().polling.clone();
+            let alarm_app = app.handle().clone();
             let exit_app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let mut poller = Box::pin(run_poller_with_shutdown(poller_plc, poll_interval, emit, save,
-                    lifecycle.pause.subscribe(), lifecycle.paused.clone()));
+                let mut poller = Box::pin(run_poller_with_alarm(poller_plc, poll_interval, emit, save,
+                    lifecycle.pause.subscribe(), lifecycle.paused.clone(), Some(alarm_polling),
+                    move |snapshot| alarm_app.state::<alarm::Alarm>().receive(&alarm_app, snapshot)));
                 loop {
                     tokio::select! {
                         biased;
-                        _ = &mut poller => break,
+                        _ = &mut poller => {
+                            exit_app.state::<alarm::Alarm>().collection_stopped(&exit_app);
+                            break;
+                        },
                         Some(done) = exit_rx.recv() => {
                             lifecycle.pause.send_replace(true);
                             // Keep the original poller running while it finishes collection/ACK and the writer drains.
@@ -168,6 +184,7 @@ pub fn run() {
                             let ready = tokio::select! {
                                 biased;
                                 _ = &mut poller => {
+                                    exit_app.state::<alarm::Alarm>().collection_stopped(&exit_app);
                                     lifecycle.cancel();
                                     let _ = done.send(Err("Tác vụ thu thập đã dừng bất thường; chưa thể xác nhận thoát an toàn.".into()));
                                     return;
@@ -205,6 +222,9 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            alarm::commands::alarm_snapshot,
+            alarm::commands::alarm_config_get,
+            alarm::commands::alarm_config_save,
             logging::logs_list,
             logging::logs_detail,
             logging::logs_export,

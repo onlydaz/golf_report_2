@@ -1,3 +1,4 @@
+use super::failure::Failure;
 use super::transfer::{Outcome, RecipeTransfer, TransferError, TransferReport, TransferStatus};
 use super::{
     model::{Recipe, RecipeSummary, SaveRecipe},
@@ -100,47 +101,46 @@ pub async fn production_confirm(
     lifecycle: State<'_, crate::shutdown::Shutdown>,
     customer: String,
     sku: String,
-) -> Result<Snapshot, String> {
+) -> Result<Snapshot, TransferError> {
     let log_sku = sku.clone();
     let mut log_actor = "Người vận hành".to_owned();
-    let mut handshake_failure = None;
-    let result: Result<Snapshot, String> = async {
-        let _access = auth.require(&db, crate::auth::Role::Operator).await?;
+    let mut recipe_operation = false;
+    let result: Result<Snapshot, TransferError> = async {
+        let _access = auth.require(&db, crate::auth::Role::Operator).await.map_err(TransferError::failed)?;
         let _session = auth.hold_session().await;
         log_actor = _session.log_actor();
-        let _operation = lifecycle.operation()?;
+        let _operation = lifecycle.operation().map_err(TransferError::failed)?;
         let _transition = production
             .transition
             .try_lock()
-            .map_err(|_| "Đang xử lý SKU hoặc công thức. Vui lòng chờ.")?;
-        transfer.ensure_shutdown_safe()?;
-        let pool = db.get()?;
-        let recipe = store::get(&pool, &sku).await?;
+            .map_err(|_| TransferError::failed("Đang xử lý SKU hoặc công thức. Vui lòng chờ."))?;
+        transfer.ensure_shutdown_safe().map_err(|message| TransferError::failed(message).evidence(Failure::new(
+            "pending_operation", "Thao tác công thức trước chưa hoàn tất; chưa ghi Recipe mới.",
+            "Backend sẽ đối chiếu handshake khi đủ điều kiện; kiểm tra trạng thái máy nếu chưa hoàn tất.")))?;
+        let pool = db.get().map_err(TransferError::failed)?;
+        let recipe = store::get(&pool, &sku).await.map_err(TransferError::failed)?;
+        recipe_operation = recipe.summary.configured;
         if recipe.summary.customer != customer {
-            return Err("Mã hàng không thuộc khách hàng đã chọn.".into());
+            return Err(TransferError::failed("Mã hàng không thuộc khách hàng đã chọn."));
         }
-        let mode = selection_mode(&recipe)?;
-        let _pause = lifecycle.pause_collection().await?;
+        let mode = selection_mode(&recipe).map_err(TransferError::failed)?;
+        let _pause = lifecycle.pause_collection().await.map_err(TransferError::failed)?;
         let mut connection = plc.subscribe_status();
         let connection_state = connection.borrow_and_update().clone();
         if connection_state != PlcStatus::Connected {
-            handshake_failure = Some(format!(
-                "stage=before_handshake_read; kind=not_connected; state={connection_state:?}; PC_Cmd(D20000)=unavailable; PLC_Ack(D20001)=unavailable; PLC_Idle(D20002)=unavailable; handshake_not_read"
-            ));
-            return Err("PLC chưa kết nối.".into());
+            return Err(TransferError::failed("PLC chưa kết nối.").evidence(Failure::new(
+                "not_connected", "PLC chưa kết nối; chưa ghi Recipe.", "Kiểm tra kết nối PLC trước khi xác nhận lại SKU.")));
         }
         let status = transfer.status(&plc).await;
         invalidate_unknown_production(&app, &production, &status);
-        verify_handshake(&status).inspect_err(|reason| {
-            handshake_failure = Some(format!("stage=before_drain; reason={reason}; {}", status.failure_detail()));
-        })?;
-        ensure_drained(&plc).await?;
+        verify_handshake(&status).map_err(|reason| TransferError::failed(
+            format!("{reason}; {}", status.failure_detail())).evidence(Failure::blocked(&status)))?;
+        ensure_drained(&plc).await.map_err(|reason| TransferError::failed(reason).evidence(Failure::collection()))?;
         // Do not commit from a status read taken before the data/ACK checks.
         let status = transfer.status(&plc).await;
         invalidate_unknown_production(&app, &production, &status);
-        verify_handshake(&status).inspect_err(|reason| {
-            handshake_failure = Some(format!("stage=after_drain; reason={reason}; {}", status.failure_detail()));
-        })?;
+        verify_handshake(&status).map_err(|reason| TransferError::failed(
+            format!("{reason}; {}", status.failure_detail())).evidence(Failure::blocked(&status)))?;
         if recipe.summary.configured && !matches_recipe(&status, &recipe) {
             let report = apply_and_confirm(
                 &app,
@@ -152,25 +152,30 @@ pub async fn production_confirm(
                 &sku,
                 recipe.summary.recipe_rev,
             )
-            .await
-            .map_err(|error| error.message)?;
+            .await?;
             // A completed transfer can still report a PLC rejection or an uncertain result.
             if report.outcome != Outcome::Success {
-                return Err(report.message);
+                let error = if report.outcome == Outcome::Unknown {
+                    TransferError::unknown(report.message)
+                } else { TransferError::failed(report.message) };
+                return Err(if let Some(failure) = report.failure { error.evidence(failure) } else { error });
             }
             return Ok(production.get());
         }
-        production.confirm(&app, customer, sku, mode, &connection)?;
+        production.confirm(&app, customer, sku, mode, &connection).map_err(TransferError::failed)?;
         Ok(production.get())
     }.await;
     let level = if result.is_ok() { "INFO" } else { "ERROR" };
-    let detail = handshake_failure.as_deref().unwrap_or(if result.is_ok() { "success" } else { "failed" });
     crate::logging::Entry::new(level, "SKU", "production_confirm", &format!("Xác nhận hoặc chuyển SKU sản xuất: {}", if result.is_ok() { "thành công" } else { "không thành công" }))
         .actor(log_actor).context(crate::logging::Context {
             sku: Some(log_sku), production_session: result.as_ref().ok().map(|snapshot| snapshot.session_id.clone()),
             ..Default::default()
-        }).detail(detail).send();
-    result
+        }).detail(if result.is_ok() { "success" } else { "failed" }).send();
+    result.map_err(|mut error| {
+        if !recipe_operation { error.failure = error.failure.confirmation(); }
+        error.failure.log(&error.message);
+        error
+    })
 }
 
 fn selection_mode(recipe: &Recipe) -> Result<Mode, String> {
@@ -288,7 +293,7 @@ pub async fn recipe_apply(
         if *connection.borrow_and_update() != PlcStatus::Connected {
             return Err(TransferError::failed("PLC chưa kết nối."));
         }
-        ensure_drained(&plc).await.map_err(TransferError::failed)?;
+        ensure_drained(&plc).await.map_err(|reason| TransferError::failed(reason).evidence(Failure::collection()))?;
         apply_and_confirm(
             &app, &production, &plc, &transfer, &pool, &connection, &sku, recipe_rev,
         )
@@ -301,6 +306,7 @@ pub async fn recipe_apply(
     };
     crate::logging::Entry::new(level, "Recipe", "recipe_apply", &format!("Nạp và xác nhận công thức PLC: {}", if result.is_ok() && level == "INFO" { "thành công" } else { "không thành công hoặc chưa xác định" }))
         .actor(log_actor).context(crate::logging::Context { sku: Some(log_sku), ..Default::default() }).detail(detail).send();
+    if let Err(error) = &result { error.failure.log(&error.message); }
     result
 }
 
@@ -330,13 +336,43 @@ pub async fn recipe_plc_status(
     transfer: State<'_, RecipeTransfer>,
 ) -> Result<TransferStatus, String> {
     let _access = auth.require(&db, crate::auth::Role::Operator).await?;
-    // Reuse the existing status request. No automatic apply/reconcile and no PLC writes.
+    // Reuse the existing status request and actor; never resend Recipe or PC_Cmd=1.
     let Ok(_transition) = production.transition.try_lock() else {
         return Ok(transfer.status(&plc).await);
     };
     let mut connection = plc.subscribe_status();
     connection.borrow_and_update();
-    let status = transfer.status(&plc).await;
+    let mut status = transfer.status(&plc).await;
+    let can_reconcile = status.needs_reconcile && status.commissioned && !status.busy
+        && status.read_error.is_none()
+        && status.handshake.as_ref().is_some_and(|h| h.pc_cmd == 0
+            || (h.pc_cmd == 1 && (h.plc_ack == 1 || h.plc_ack >= 10)));
+    if can_reconcile {
+        invalidate_unknown_production(&app, &production, &status);
+        // Preserve the manual workflow's collection boundary and connection checks.
+        // This also handles a failed first SKU selection (selection is still None).
+        if let Ok(_operation) = lifecycle.operation() {
+            if let Ok(_pause) = lifecycle.pause_collection().await {
+                if ensure_drained(&plc).await.is_ok()
+                    && !connection.has_changed().unwrap_or(true)
+                    && *connection.borrow() == PlcStatus::Connected
+                {
+                    match transfer.reconcile(&plc).await {
+                        Ok(report) => {
+                            crate::logging::Entry::new("INFO", "Recipe", "recipe_auto_reconciled", "Backend đã đối chiếu và hoàn tất handshake công thức")
+                                .detail(format!("outcome={:?}; pc_cmd={}; plc_ack={}; act_sku={}; act_rev={}",
+                                    report.outcome, report.handshake.pc_cmd, report.handshake.plc_ack,
+                                    report.handshake.act_sku, report.handshake.act_rev)).send();
+                            // Completing the handshake does not confirm the requested SKU.
+                            // The operator may now make a new explicit confirmation.
+                        },
+                        Err(error) => { error.failure.log(&error.message); },
+                    }
+                }
+            }
+        }
+        status = transfer.status(&plc).await;
+    }
     let snapshot = production.get();
     let Some(selection) = snapshot.selection else {
         return Ok(status);
@@ -350,6 +386,11 @@ pub async fn recipe_plc_status(
         return Ok(status);
     }
     production.uncertain(&app);
+    // ExistingPlc has no verifiable SKU/revision identity. Completing a pending
+    // Recipe handshake must not silently confirm the previous manual selection.
+    if matches!(mode, Mode::ExistingPlc) {
+        return Ok(status);
+    }
     if !handshake_ready(&status) {
         return Ok(status);
     }
@@ -537,11 +578,14 @@ async fn finish_production(
         }
         return Ok(report);
     }
+    let mut confirmation_failure = Failure::new("production_confirmation", "Recipe chưa được xác nhận cho phiên sản xuất.",
+        "Kiểm tra công thức đã lưu và Nhật ký trước khi xác nhận lại SKU.");
     let confirm = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         let recipe = store::get(pool, &report.handshake.act_sku).await?;
         super::encode::encode(&recipe)?;
         super::encode::check_result_capacity(&recipe)?;
         if recipe.summary.recipe_rev != report.handshake.act_rev {
+            confirmation_failure = Failure::mismatch(&report.handshake, &recipe.summary.sku, recipe.summary.recipe_rev);
             return Err(
                 "Phiên bản công thức đã lưu thay đổi trong lúc nạp. Cần tải lại và đối chiếu PLC."
                     .to_string(),
@@ -549,10 +593,13 @@ async fn finish_production(
         }
         let status = transfer.status(plc).await;
         if !matches_recipe(&status, &recipe) {
+            confirmation_failure = Failure::verification(&status, &recipe.summary.sku, recipe.summary.recipe_rev);
             return Err("Chưa xác nhận được đúng công thức và handshake hoàn tất trên PLC.".into());
         }
         ensure_drained(plc).await?;
-        if !matches_recipe(&transfer.status(plc).await, &recipe) {
+        let final_status = transfer.status(plc).await;
+        if !matches_recipe(&final_status, &recipe) {
+            confirmation_failure = Failure::verification(&final_status, &recipe.summary.sku, recipe.summary.recipe_rev);
             return Err("Trạng thái công thức PLC đã thay đổi trong lúc xác nhận.".into());
         }
         if connection.has_changed().unwrap_or(true) || *connection.borrow() != PlcStatus::Connected
@@ -571,11 +618,13 @@ async fn finish_production(
     })
     .await
     .unwrap_or_else(|_| {
+        confirmation_failure = Failure::new("confirmation_timeout", "Hết thời gian xác nhận SKU sau khi xử lý Recipe.",
+            "Kiểm tra kết nối PLC, database và Nhật ký; chưa xác nhận SKU sản xuất.");
         Err("Hết thời gian xác nhận SKU sản xuất. Cần kiểm tra và đối chiếu lại PLC.".into())
     });
     if let Err(message) = confirm {
         production.uncertain(app);
-        return Err(TransferError::unknown(message));
+        return Err(TransferError::unknown(message).evidence(confirmation_failure));
     }
     Ok(TransferReport {
         message: format!("{} Đã xác nhận SKU sản xuất.", report.message),

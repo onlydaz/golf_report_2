@@ -5,6 +5,7 @@
 //! and processed one at a time.
 
 mod actor;
+pub mod alarm_polling;
 pub mod commands;
 pub mod diagnostics;
 mod config;
@@ -26,3 +27,4 @@ pub use handle::PlcHandle;
 #[cfg(test)]
 pub use poller::run_poller;
 pub use poller::{run_poller_with_shutdown, write_pc_read_count, PollEvent};
+pub use poller::run_poller_with_alarm;
