@@ -40,6 +40,12 @@ enum Message {
 pub struct AlarmContext {
     pub address: u16,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub station: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub m_address: Option<u16>,
     /// Historical WORD entries only. New Alarm events use coil_state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<u16>,
@@ -311,7 +317,10 @@ impl Filter {
                 format!("{} {} {} {} {}", entry.message, entry.context.sku.as_deref().unwrap_or_default(),
                     entry.context.record_seq.map(|n| n.to_string()).unwrap_or_default(),
                     entry.context.stick_no.map(|n| n.to_string()).unwrap_or_default(),
-                    entry.context.alarm.as_ref().map(|a| format!("{} {} {}", if a.coil_state.is_some() { "Coil" } else { "D" }, a.address, a.name)).unwrap_or_default()).to_lowercase().contains(v)
+                    entry.context.alarm.as_ref().map(|a| format!("{} {} {} State {}",
+                        a.m_address.map(|m| format!("M{m}")).unwrap_or_else(|| format!("{} {}", if a.coil_state.is_some() { "Coil" } else { "D" }, a.address)),
+                        a.name, a.station.map(|s| match s { 2 => "Trạm BUTT", 3 => "Trạm TIP", 5 => "Trạm tay gắp", _ => "" }).unwrap_or_default(),
+                        a.state.map(|s| s.to_string()).unwrap_or_default())).unwrap_or_default()).to_lowercase().contains(v)
             })
     }
 }

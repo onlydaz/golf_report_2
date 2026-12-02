@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { alarmApi, alarmFresh, type AlarmRow, type AlarmSnapshot } from "../lib/alarm";
+import { alarmApi, alarmDisplaySnapshot, alarmFresh, alarmSort, type AlarmRow, type AlarmSnapshot } from "../lib/alarm";
 import { errorText } from "../lib/db";
 import { logLoadFailure } from "../lib/logging";
-import { useControl, useLive } from "./LiveProvider";
+import { useLive } from "./LiveProvider";
 
 const AlarmContext = createContext<{
   snapshot: AlarmSnapshot | null; error: string; refresh: () => Promise<void>;
@@ -12,7 +12,12 @@ const AlarmContext = createContext<{
 export function AlarmProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<AlarmSnapshot | null>(null);
   const [error, setError] = useState("");
-  const { lastPoll } = useControl(); // Reuse existing collection updates; no Alarm timer or PLC read here.
+  const [now, setNow] = useState(Date.now());
+  // Display clock only: no IPC requests or PLC reads.
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   const { plcStatus } = useLive();
   const receive = useCallback((next: AlarmSnapshot) => {
     setSnapshot(previous => !previous || next.revision >= previous.revision ? next : previous);
@@ -43,17 +48,12 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
   }, [receive, refresh]);
   const current = useMemo(() => {
     if (!snapshot) return snapshot;
-    if (error) return { ...snapshot, quality: "error" as const, reason: error };
-    if (!snapshot.enabled) return snapshot;
-    if (plcStatus && plcStatus.state !== "connected") return { ...snapshot, quality: "disconnected" as const,
-      reason: "PLC chưa kết nối; giữ trạng thái Alarm cuối đã biết." };
-    if (snapshot.quality === "fresh" && snapshot.sampledAt
-      && Date.now() - Date.parse(snapshot.sampledAt) > 2 * snapshot.pollIntervalMs + 1000) {
-      return { ...snapshot, quality: "stale" as const, reason: "Chưa có mẫu Alarm mới; dữ liệu hiển thị là trạng thái cuối đã biết." };
-    }
-    return snapshot;
-  }, [snapshot, plcStatus, lastPoll, error]);
-  const activeRows = useMemo(() => current?.rows.filter(row => row.active === true) ?? [], [current]);
+    if (error) return alarmDisplaySnapshot(snapshot, now, "error", error);
+    if (plcStatus && plcStatus.state !== "connected") return alarmDisplaySnapshot(snapshot, now, "disconnected",
+      "PLC chưa kết nối; giữ trạng thái cuối đã biết.");
+    return alarmDisplaySnapshot(snapshot, now);
+  }, [snapshot, plcStatus, now, error]);
+  const activeRows = useMemo(() => current?.rows.filter(row => row.active === true).sort(alarmSort) ?? [], [current]);
   return <AlarmContext.Provider value={{ snapshot: current, error, refresh, activeRows, fresh: alarmFresh(current) }}>{children}</AlarmContext.Provider>;
 }
 

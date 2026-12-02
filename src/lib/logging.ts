@@ -15,13 +15,15 @@ export interface LogFilter { from?: string; to?: string; level?: LogLevel; group
 export interface LogEntry {
   id: string; at: string; level: LogLevel; group: string; event: string; message: string; actor: string;
   context: { recordSeq?: number; stickNo?: number; sku?: string; productionSession?: string;
-    alarm?: { address: number; name: string; coilState?: boolean; value?: number | null; firstObservedAt: string | null; observationGap: boolean } };
+    alarm?: { address: number; name: string; station?: number; state?: number; mAddress?: number;
+      coilState?: boolean; value?: number | null; firstObservedAt: string | null; observationGap: boolean } };
   detail?: string;
 }
 export interface LogPage { items: LogEntry[]; total: number; writeFailed: boolean; dropped: number }
 /** Historical WORD logs keep their original address space; never relabel them as Coils. */
 export const alarmLogAddress = (alarm: NonNullable<LogEntry["context"]["alarm"]>) =>
-  typeof alarm.coilState === "boolean" ? `Coil ${alarm.address}` : `D${alarm.address} (WORD cũ)`;
+  alarm.mAddress != null ? `M${alarm.mAddress}`
+    : typeof alarm.coilState === "boolean" ? `Coil ${alarm.address}` : `D${alarm.address} (WORD cũ)`;
 export const alarmLogValue = (alarm: LogEntry["context"]["alarm"]) =>
   typeof alarm?.coilState === "boolean" ? String(alarm.coilState) : alarm?.value ?? "—";
 // Share the same expansion for listing and export; persisted groups remain unchanged.

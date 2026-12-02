@@ -5,6 +5,7 @@ import dayjs, { type Dayjs } from "dayjs";
 import { useAuth } from "../app/AuthProvider";
 import { errorText } from "../lib/db";
 import { fmtDateTime } from "../lib/format";
+import { alarmStationName } from "../lib/alarm";
 import { alarmLogAddress, alarmLogValue, logGroups, logGroupLabel, logsApi, type LogEntry, type LogFilter, type LogLevel, type LogPage } from "../lib/logging";
 import "./SystemLogDrawer.css";
 
@@ -28,6 +29,7 @@ const alarmColumns: ColumnsType<LogEntry> = [
   { title: "Thời gian", dataIndex: "at", render: fmtDateTime, width: 175 },
   { title: "Địa chỉ", width: 155, render: (_, entry) => entry.context.alarm ? alarmLogAddress(entry.context.alarm) : "—" },
   { title: "Tên cảnh báo", width: 180, render: (_, entry) => entry.context.alarm?.name ?? "Giám sát cảnh báo" },
+  { title: "Trạm", width: 140, render: (_, entry) => entry.context.alarm?.station != null ? alarmStationName(entry.context.alarm.station) : "—" },
   { title: "Sự kiện", width: 115, render: (_, entry) => <Tag color={entry.event === "alarm_activated" ? "red" : entry.event === "alarm_cleared" ? "green" : "blue"}>
     {entry.event === "alarm_activated" ? "Phát sinh" : entry.event === "alarm_cleared" ? "Kết thúc" : "Hệ thống"}</Tag> },
   { title: "Tín hiệu", width: 80, align: "center", render: (_, entry) => alarmLogValue(entry.context.alarm) },

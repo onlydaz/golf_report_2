@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Alert, Button, Card, Empty, Modal, Select, Spin, Table, Tag, message } from "antd";
 import { SwapOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { useNavigate } from "react-router";
-import { useControl, useLive, useLiveRecipe, useProduction, type SaveState } from "../../app/LiveProvider";
+import { useLive, useLiveRecipe, useProduction, type SaveState } from "../../app/LiveProvider";
+import { useAlarm } from "../../app/AlarmProvider";
 import BendChart from "../../components/BendChart";
 import PageHeader from "../../components/PageHeader";
 import { useRecipeFailureModal } from "../../components/RecipeFailureModal";
@@ -20,8 +21,6 @@ import "./Monitor.css";
 
 const RECENT_PAGE_SIZE = 6;
 const CHART_SIZE = 30;
-/** No control-area read for this long means polling has stalled. */
-const STALE_MS = 3000;
 
 function count(v: number | undefined, loading: boolean) {
   return v === undefined && loading ? <Spin size="small" /> : fmtInt(v ?? 0);
@@ -143,28 +142,22 @@ function SummaryCards({ stats, loading, startedAt }: { stats?: StickStats; loadi
 }
 
 function PlcStateCard() {
-  const { plcStatus } = useLive();
-  const { lastPoll, pollError } = useControl();
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const stale = !lastPoll || now - lastPoll.getTime() > STALE_MS;
-  const [label, tone] =
-    plcStatus?.state === "disconnected"
-      ? ["Mất kết nối PLC", "error"]
-      : plcStatus?.state !== "connected"
-        ? ["Đang kết nối PLC…", "muted"]
-        : pollError
-          ? ["Lỗi đọc PLC", "error"]
-          : stale
-            ? ["Chưa đọc được PLC", "muted"]
-            : ["Đang thu dữ liệu", "running"];
+  const { snapshot } = useAlarm();
+  const machine = snapshot?.machine;
+  const machineBlock = snapshot?.blocks[0];
+  const machineFresh = machineBlock?.quality === "fresh";
+  const machineKnown = machine?.ready != null && machine?.running != null;
+  const label = !machineKnown ? "Chưa có dữ liệu"
+    : machine?.running ? "Đang chạy" : machine?.ready ? "Sẵn sàng" : "Chưa sẵn sàng";
   return (
     <Card className="section-card">
       <div className="kicker">Trạng thái máy</div>
-      <strong className={`monitor-machine monitor-machine-${tone}`}>{label}</strong>
+      <strong className={`monitor-machine${machineFresh && (machine?.running || machine?.ready) ? " monitor-machine-running" : ""}`}>
+        {label}
+      </strong>
+      {!machineFresh && <small className="monitor-machine-update" title={machineBlock?.reason ?? undefined}>
+        Chưa cập nhật
+      </small>}
     </Card>
   );
 }

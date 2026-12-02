@@ -66,7 +66,13 @@ Không tạo lại tài khoản đã tồn tại. Sửa `[database]` trong `src-
 
 `[measurement.butt]` và `[measurement.tip]` chỉ chứa `bend_min_mm`, `bend_max_mm` làm giới hạn tham chiếu. Kết quả đo và OK/NG lấy từ PLC.
 
-PLC mặc định: **192.168.1.49:502**, Unit ID **1**. Thông số nằm trong `src-tauri/src/plc/config.rs`; thay đổi cần build lại. Máy chạy phải truy cập được PLC và PostgreSQL.
+PLC mặc định trong source: **127.0.0.1:502**, Unit ID **1**. Thông số nằm trong `src-tauri/src/plc/config.rs`; thay đổi cần build lại. Máy chạy phải truy cập được PLC và PostgreSQL.
+
+Alarm dùng catalog cố định theo `X212PI_State_Matrix_Process.xlsx`: 62 cảnh báo BUTT/TIP/tay gắp; các dòng chưa rõ được ghi chú trong `src-tauri/src/alarm/catalog.rs` và chưa kích hoạt. AS200 vùng M chuẩn dùng PDU bằng số M. Bảy vùng FC01: 400–401, 5010–5120, 5200–5400, 5500–5580, 6010–6120, 6500–6580, 7000–7100. Mỗi vòng Poller chỉ thêm tối đa một FC01, cập nhật đủ khoảng 3,5 giây khi không bị Collection/ACK/Recipe hoãn; dữ liệu quá 8 giây được báo cũ.
+
+Alarm tự giám sát khi PLC kết nối, không đọc/ghi cấu hình bật/tắt cũ. Phần mềm không reset lỗi PLC. Bộ lọc Tất cả phân biệt đang cảnh báo, bình thường và chưa có dữ liệu; dữ liệu cũ luôn có nhãn chưa cập nhật. Mọi role được xem và lọc nhật ký; Trưởng nhóm/Admin được xem chi tiết và xuất nhật ký. Chỉ Admin được xóa toàn bộ nhật ký hiện có, không có xóa riêng lịch sử Alarm. Lịch sử tiếp tục dùng nhật ký cục bộ và giữ nguyên nhãn D/Coil của bản ghi cũ.
+
+Thử thủ công với Simulator V2 qua localhost: bật/tắt Coil PDU 5020, 6050, 7020; kiểm tra nhiều lỗi, lịch sử không lặp, bốn tổ hợp 400/401 và giữ trạng thái khi dừng server. Quan sát bảy vùng FC01 trên tab Truyền thông và việc hoãn FC01 trong Collection/ACK/Recipe. Không cần sửa Simulator.
 
 Nạp Recipe mặc định bị khóa trong `[recipe_transfer]`. Chỉ mở khóa sau khi kỹ thuật viên xác nhận thông số và điều kiện vận hành trên máy thật. Chọn SKU không tự nạp Recipe.
 

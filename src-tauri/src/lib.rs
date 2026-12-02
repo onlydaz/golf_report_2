@@ -33,7 +33,7 @@ pub fn run() {
             let started_at = chrono::Utc::now();
             let app_cfg = AppConfig::load();
             app.manage(production::Production::load(app.path().app_config_dir()?.join("production-sku.json")));
-            app.manage(alarm::Alarm::load(app.path().app_config_dir()?.join("alarm-config.json")));
+            app.manage(alarm::Alarm::new());
             let (lifecycle, mut exit_rx) = shutdown::Shutdown::new();
             app.manage(lifecycle.clone());
             app.manage(recipe::transfer::RecipeTransfer::new(app_cfg.recipe_transfer));
@@ -223,8 +223,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             alarm::commands::alarm_snapshot,
-            alarm::commands::alarm_config_get,
-            alarm::commands::alarm_config_save,
             logging::logs_list,
             logging::logs_detail,
             logging::logs_export,

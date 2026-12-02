@@ -4,13 +4,10 @@
 .alarm-metric .ant-card-body { padding: 16px; }
 .alarm-metric strong { display: block; color: var(--c-navy-800); font-family: var(--font-display); overflow-wrap: anywhere; }
 .alarm-metric-number { font-size: 34px; line-height: 1.2; }
-.alarm-metric-text { font-size: 19px; line-height: 1.4; min-height: 41px; }
 .alarm-metric small { display: block; margin-top: 7px; color: var(--c-navy-500); font-size: 12px; }
 .alarm-metric-active { background: var(--c-ng-solid); border-color: var(--c-ng-solid); }
 .alarm-metric-active strong, .alarm-metric-active .kicker, .alarm-metric-active small { color: #fff; }
 .alarm-metric-active .alarm-metric-number { font-size: 42px; font-weight: 800; }
-.alarm-metric-active .kicker { display: flex; align-items: center; gap: 8px; }
-.alarm-metric-active .kicker .anticon { font-size: 20px; }
 .alarm-metric-unverified { background: #fffbe6; border-color: #e8c875; }
 .alarm-metric-ok { background: var(--c-ok-bg); border-color: var(--c-ok-border); }
 .alarm-metric-ok strong { color: var(--c-ok-text); }
@@ -27,7 +24,10 @@
 .alarm-page .alarm-toolbar .ant-input-search { flex: 1; max-width: 340px; min-width: 200px; }
 .alarm-page .alarm-toolbar .ant-input-affix-wrapper,
 .alarm-page .alarm-toolbar .ant-input-search-btn { height: 36px; }
-.alarm-page .alarm-toolbar > .alarm-help { display: inline-flex; align-items: center; min-height: 36px; white-space: nowrap; }
+.alarm-station-filter { min-width: 170px; }
+.alarm-state { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.alarm-state small { color: #805b13; font-size: 12px; }
+.alarm-station-heading { font-size: 15px; color: var(--c-navy-700); }
 .alarm-help, .alarm-history-note { margin: 0; color: var(--c-navy-500); font-size: 13px; line-height: 1.7; }
 .alarm-history-note { margin-top: 16px; }
 .alarm-table .ant-table-cell { padding: 8px 12px !important; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -37,7 +37,6 @@
 .alarm-table .alarm-row-active > td:first-child { box-shadow: inset 4px 0 0 var(--c-ng-solid); }
 .alarm-name { overflow-wrap: anywhere; }
 .alarm-name-active { color: var(--c-ng-text); font-weight: 750; overflow-wrap: anywhere; }
-.alarm-value-active { display: inline-block; color: var(--c-ng-text); font-weight: 800; }
 .alarm-active-tag.ant-tag { background: var(--c-ng-solid); border-color: var(--c-ng-solid); color: #fff; font-weight: 700; white-space: normal; }
 .alarm-detected-time { font-weight: 600; font-variant-numeric: tabular-nums; }
 .alarm-page .alarm-tabs .ant-table-cell {
@@ -55,22 +54,11 @@
 .alarm-page .alarm-tabs .alarm-table .alarm-active-tag { color: var(--c-ng-text); background: var(--c-ng-bg); border-color: var(--c-ng-border); font-weight: 600; }
 .alarm-page .alarm-tabs .ant-table-pagination { margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--c-border-soft); row-gap: 12px; }
 .alarm-page .alarm-tabs .alarm-table + .alarm-help { margin-top: 16px; }
-.alarm-page .alarm-tabs .alarm-empty-help { margin-bottom: 16px; }
 .alarm-page .alarm-tabs .system-log-filters { align-items: center; gap: 12px; margin-bottom: 16px; }
 .alarm-page .alarm-tabs .system-log-filters > .ant-input-affix-wrapper { flex: 0 1 200px; min-width: 160px; max-width: 100%; }
 .alarm-page .alarm-tabs .system-log-filters > .ant-picker { min-width: 0; max-width: 100%; }
 .alarm-page .alarm-tabs .system-log-actions { margin-bottom: 16px; }
 .alarm-page .alarm-tabs .ant-alert { margin-bottom: 16px; }
-.alarm-page .alarm-tabs .alarm-config .ant-alert { margin-bottom: 0; }
-.alarm-page .alarm-tabs .alarm-config-actions { gap: 12px; }
-.alarm-empty-help { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--c-navy-500); }
-.alarm-config { display: flex; flex-direction: column; gap: 16px; }
-.alarm-config-heading, .alarm-config-range { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.alarm-config-heading { padding-bottom: 16px; border-bottom: 1px solid var(--c-border-soft); }
-.alarm-config-heading h3 { margin: 0 0 6px; font-size: 16px; color: var(--c-navy-800); }
-.alarm-config-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.alarm-config-fields .ant-input-number { width: 100%; }
-.alarm-config-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .alarm-drawer .alarm-notice { margin-bottom: 16px; }
 .alarm-drawer-summary { display: flex; gap: 16px; align-items: flex-start; padding: 18px; border: 1px solid var(--c-border-soft); border-radius: 8px; margin-bottom: 16px; color: var(--c-navy-600); background: var(--c-surface-muted); }
 .alarm-drawer-summary > .anticon { font-size: 30px; margin-top: 3px; }
@@ -95,14 +83,12 @@
 .global-alarm-heading { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; }
 .global-alarm-heading strong { font-size: 16px; font-weight: 800; line-height: 1.4; }
 .global-alarm-count { font-weight: 800; padding: 2px 9px; border: 1px solid #ffffff85; border-radius: 4px; font-variant-numeric: tabular-nums; }
-.global-alarm-content p { margin: 6px 0 0; overflow-wrap: anywhere; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.global-alarm-more { display: block; margin-top: 4px; font-size: 13px; font-weight: 700; }
+.global-alarm-stations { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 6px; line-height: 1.5; }
 .global-alarm-action.ant-btn { flex-shrink: 0; color: var(--c-ng-text); border-color: #fff; background: #fff; font-weight: 700; }
 .global-alarm-action.ant-btn:hover { color: var(--c-ng-text) !important; border-color: #fff !important; background: var(--c-ng-bg) !important; }
 .alarm-observation-warning { margin-top: 8px; padding: 7px 10px; border-radius: 4px; background: #fff3cd; color: #664d03; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .alarm-observation-warning span { display: block; }
 @media (max-width: 1150px) { .alarm-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 1000px) { .alarm-config-fields { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {
   .alarm-page .alarm-tabs .alarm-tab-panel { padding-inline: 16px; }
   .alarm-page .alarm-tabs > .ant-card-body > .ant-tabs > .ant-tabs-nav { padding-inline: 16px; }
