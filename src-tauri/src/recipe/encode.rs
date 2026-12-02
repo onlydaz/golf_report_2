@@ -18,7 +18,7 @@ pub fn encode(recipe: &Recipe) -> Result<[u16; WORD_COUNT], String> {
         stations: recipe.stations.clone(),
     };
     validated.validate_and_normalize()?;
-    let mut words = [0; WORD_COUNT]; // All reserved, disabled and unused slots stay zero.
+    let mut words = [0; WORD_COUNT]; // Reserved slots, disabled stations and missing values stay zero.
     words[0] = VERSION;
     words[1] = WORD_COUNT as u16;
     // Same byte order as plc/decode.rs::ascii (ProductCode at D25024): low byte first.
@@ -51,12 +51,8 @@ fn put_station(words: &mut [u16], base: usize, station: &Station) {
     words[base + 3] = station.settle_time.unwrap() as u16; // Already in 100 ms units.
     put_real(words, base + 4, station.load_tol.unwrap()); // g, never kg.
     put_real(words, base + 6, station.bend_tol.unwrap());
-    for (i, p) in station
-        .points
-        .iter()
-        .take(words[base + 1] as usize)
-        .enumerate()
-    {
+    // NumPoints controls measurement only; all ten configured positions are transferred.
+    for (i, p) in station.points.iter().enumerate() {
         // Excel: five arrays, each 10 REALs, with the same index for one position.
         for (offset, value) in [
             (12, p.pos_linear),
@@ -65,7 +61,9 @@ fn put_station(words: &mut [u16], base: usize, station: &Station) {
             (72, p.load),
             (92, p.bend),
         ] {
-            put_real(words, base + offset + 2 * i, value.unwrap());
+            if let Some(value) = value {
+                put_real(words, base + offset + 2 * i, value);
+            }
         }
     }
 }
@@ -184,25 +182,39 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn unused_disabled_and_padding_are_zero_without_mutating_saved_values() {
+    fn all_configured_positions_are_encoded_without_changing_count_or_saved_values() {
         let mut recipe = saved_recipe();
-        recipe.stations.butt.points[9] = recipe.stations.butt.points[0].clone();
-        recipe.stations.tip.points[0] = recipe.stations.butt.points[0].clone();
+        for station in [&mut recipe.stations.butt, &mut recipe.stations.tip] {
+            for i in [4, 5, 6, 9] {
+                station.points[i] = Point {
+                    pos_linear: Some(i as f64 + 10.0),
+                    pos_press_fixed: Some(i as f64 + 20.0),
+                    pos_force: Some(i as f64 + 30.0),
+                    load: Some(i as f64 + 100.0),
+                    bend: Some(i as f64 + 1.0),
+                };
+            }
+        }
+        let original = recipe.stations.clone();
         let w = encode(&recipe).unwrap();
         assert_eq!(w[5], b'R' as u16);
         assert!(w[6..12].iter().all(|&v| v == 0));
-        for (count, starts) in [
-            (4, [20048, 20068, 20088, 20108, 20128]),
-            (1, [20168, 20188, 20208, 20228, 20248]),
+        for (station, starts) in [
+            (&recipe.stations.butt, [20048, 20068, 20088, 20108, 20128]),
+            (&recipe.stations.tip, [20168, 20188, 20208, 20228, 20248]),
         ] {
-            for start in starts {
-                assert!(
-                    w[start - 20020 + 2 * count..start - 20020 + 20]
-                        .iter()
-                        .all(|&v| v == 0)
-                );
+            for (i, point) in station.points.iter().enumerate() {
+                for (start, expected) in starts.into_iter().zip([
+                    point.pos_linear, point.pos_press_fixed, point.pos_force, point.load, point.bend,
+                ]) {
+                    let offset = start - 20020 + 2 * i;
+                    let value = f32::from_bits(u32::from(w[offset]) | (u32::from(w[offset + 1]) << 16));
+                    assert_eq!(value, expected.unwrap_or(0.0) as f32, "D{} index {i}", start + 2 * i);
+                }
             }
         }
+        assert_eq!(recipe.stations, original);
+        assert_eq!(&w[16..18], &[1, 4]);
         assert_eq!(&w[136..138], &[1, 1]);
         assert!(w[256..].iter().all(|&v| v == 0));
         assert!(check_result_capacity(&recipe).is_ok());

@@ -111,7 +111,7 @@ fn validate_station(s: &Station, name: &str) -> Result<(), String> {
     if !s.load_tol.is_some_and(|v| v >= 0.0) || !s.bend_tol.is_some_and(|v| v >= 0.0) {
         return Err(format!("{name}: nhập đủ hai dung sai không âm."));
     }
-    // Preserve unused saved values; the encoder writes zeroes for unused PLC positions.
+    // Require complete parameters only for measured points; preserve all ten saved positions.
     for (i, p) in s.points.iter().take(count as usize).enumerate() {
         if p.pos_linear.is_none() || p.pos_press_fixed.is_none() || p.pos_force.is_none() {
             return Err(format!("{name} · P{}: nhập đủ ba vị trí (mm).", i));
