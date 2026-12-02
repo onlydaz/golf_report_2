@@ -1,0 +1,16 @@
+.exit-confirmation.ant-modal:focus,
+.exit-confirmation.ant-modal:focus-visible { outline: none; }
+.exit-confirmation .ant-modal-container {
+  padding: 24px; background: #fff; border: 0; border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(16, 42, 67, 0.14);
+}
+.exit-confirmation-heading {
+  padding: 0 20px; text-align: center; font-size: 20px;
+}
+.exit-confirmation .ant-modal-body { text-align: center; line-height: 1.6; }
+.exit-confirmation .ant-modal-body p { margin: 8px 0; }
+.exit-confirmation .ant-modal-body .ant-alert { margin-top: 12px; }
+.exit-confirmation-actions {
+  display: flex; justify-content: center; gap: 12px; padding-top: 8px;
+}
+.exit-confirmation-actions .ant-btn { width: 112px; height: 40px; }
