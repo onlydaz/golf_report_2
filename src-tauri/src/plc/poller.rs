@@ -77,6 +77,7 @@ pub async fn run_poller<F, Fut>(
 
 /// Pauses only between cycles, after save and ACK (including pending ACK retries).
 /// Cancelling shutdown resumes the same loop with prev_ready/pending_ack preserved.
+#[cfg(test)]
 pub async fn run_poller_with_shutdown<F, Fut>(
     plc: PlcHandle,
     period: Duration,

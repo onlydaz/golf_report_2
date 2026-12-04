@@ -15,9 +15,7 @@ pub enum PlcOp {
     ReadDiscreteInputs { addr: u16, count: u16 },
     ReadHoldingRegisters { addr: u16, count: u16 },
     ReadInputRegisters { addr: u16, count: u16 },
-    WriteSingleCoil { addr: u16, value: bool },
     WriteSingleRegister { addr: u16, value: u16 },
-    WriteMultipleCoils { addr: u16, values: Vec<bool> },
     WriteMultipleRegisters { addr: u16, values: Vec<u16> },
 }
 
@@ -163,8 +161,8 @@ fn log_request_error(op: &PlcOp, error: &PlcError) {
     let addr = match op {
         PlcOp::ReadCoils { addr, .. } | PlcOp::ReadDiscreteInputs { addr, .. }
         | PlcOp::ReadHoldingRegisters { addr, .. } | PlcOp::ReadInputRegisters { addr, .. }
-        | PlcOp::WriteSingleCoil { addr, .. } | PlcOp::WriteSingleRegister { addr, .. }
-        | PlcOp::WriteMultipleCoils { addr, .. } | PlcOp::WriteMultipleRegisters { addr, .. } => *addr,
+        | PlcOp::WriteSingleRegister { addr, .. }
+        | PlcOp::WriteMultipleRegisters { addr, .. } => *addr,
     };
     let reading = matches!(op, PlcOp::ReadCoils { .. } | PlcOp::ReadDiscreteInputs { .. }
         | PlcOp::ReadHoldingRegisters { .. } | PlcOp::ReadInputRegisters { .. });
@@ -207,14 +205,8 @@ async fn execute(ctx: &mut Context, op: &PlcOp, req_timeout: Duration) -> Result
             PlcOp::ReadInputRegisters { addr, count } => {
                 ctx.read_input_registers(*addr, *count).await?.map(PlcValue::Words)
             }
-            PlcOp::WriteSingleCoil { addr, value } => {
-                ctx.write_single_coil(*addr, *value).await?.map(|()| PlcValue::Unit)
-            }
             PlcOp::WriteSingleRegister { addr, value } => {
                 ctx.write_single_register(*addr, *value).await?.map(|()| PlcValue::Unit)
-            }
-            PlcOp::WriteMultipleCoils { addr, values } => {
-                ctx.write_multiple_coils(*addr, values).await?.map(|()| PlcValue::Unit)
             }
             PlcOp::WriteMultipleRegisters { addr, values } => {
                 ctx.write_multiple_registers(*addr, values).await?.map(|()| PlcValue::Unit)

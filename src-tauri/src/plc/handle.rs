@@ -101,16 +101,8 @@ impl PlcHandle {
             .await
     }
 
-    pub async fn write_single_coil(&self, addr: u16, value: bool) -> Result<(), PlcError> {
-        self.unit(PlcOp::WriteSingleCoil { addr, value }).await
-    }
-
     pub async fn write_single_register(&self, addr: u16, value: u16) -> Result<(), PlcError> {
         self.unit(PlcOp::WriteSingleRegister { addr, value }).await
-    }
-
-    pub async fn write_multiple_coils(&self, addr: u16, values: Vec<bool>) -> Result<(), PlcError> {
-        self.unit(PlcOp::WriteMultipleCoils { addr, values }).await
     }
 
     pub async fn write_multiple_registers(&self, addr: u16, values: Vec<u16>) -> Result<(), PlcError> {
