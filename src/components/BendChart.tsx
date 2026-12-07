@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Card, Empty, Select, Spin, Tooltip as InfoTooltip } from "antd";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { StationSettings, StickRow } from "../lib/db";
-import { PLC_LOAD_SOURCE, fmtDateTime, fmtKg, fmtNum } from "../lib/format";
+import { PLC_LOAD_SOURCE_G, fmtDateTime, fmtGrams, fmtNum } from "../lib/format";
 import type { StickRecord } from "../lib/plc";
 import { colors, pointColors } from "../theme/tokens";
 import { decidingAttempt, measuredPoints, stationPoints, stationOf, type StationKey } from "./stick";
@@ -54,12 +54,12 @@ export default function BendChart({
   const referenceNum = (v: number) => v.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
   const limitText = lower != null && upper != null ? `${referenceNum(lower)}–${referenceNum(upper)}`
     : lower != null ? `≥ ${referenceNum(lower)}` : upper != null ? `≤ ${referenceNum(upper)}` : "Chưa cấu hình";
-  // PushDist is already kg. Keep each point's deciding attempt.
+  // PushDist is already grams. Keep each point's deciding attempt without unit conversion.
   const loads = (s ? stationPoints(s, station) : []).map((p, i) => ({ point: i + 1, value: decidingAttempt(p)?.pushDist }))
     .filter((p): p is { point: number; value: number } => finite(p.value));
   const uniformLoad = loads.length > 0 && loads.every(p => p.value === loads[0].value);
-  const loadText = !loads.length ? "—" : uniformLoad ? fmtNum(loads[0].value)
-    : `${fmtNum(Math.min(...loads.map(p => p.value)))}–${fmtNum(Math.max(...loads.map(p => p.value)))}`;
+  const loadText = !loads.length ? "—" : uniformLoad ? fmtGrams(loads[0].value)
+    : `${fmtGrams(Math.min(...loads.map(p => p.value)))}–${fmtGrams(Math.max(...loads.map(p => p.value)))}`;
   const recentRows = useMemo(() => rows.slice(0, 30), [rows]);
   const pointCount = station === "BUTT" ? 4 : 1;
   const data: Datum[] = useMemo(
@@ -101,11 +101,11 @@ export default function BendChart({
       }
     >
       <div className="bend-settings">
-        <span aria-label="Lực đè cài đặt (kg)" title={PLC_LOAD_SOURCE}><span className="bend-setting-title">Lực đè cài đặt</span>
-          <span className="bend-setting-unit">(kg)</span><b>{fmtKg(s?.load)}</b></span>
-        <span aria-label="Lực đè thực tế (kg)"><span className="bend-setting-title">Lực đè thực tế</span>
-          <span className="bend-setting-unit">(kg)</span><InfoTooltip title={!uniformLoad && loads.length
-          ? loads.map(p => <div key={p.point}>P{p.point}: {fmtNum(p.value)} kg</div>) : undefined}>
+        <span aria-label="Lực đo cài đặt (g)" title={PLC_LOAD_SOURCE_G}><span className="bend-setting-title">Lực đo cài đặt</span>
+          <span className="bend-setting-unit">(g)</span><b>{fmtGrams(s?.load)}</b></span>
+        <span aria-label="Lực đo thực tế (g)"><span className="bend-setting-title">Lực đo thực tế</span>
+          <span className="bend-setting-unit">(g)</span><InfoTooltip title={!uniformLoad && loads.length
+          ? loads.map(p => <div key={p.point}>P{p.point}: {fmtGrams(p.value)} g</div>) : undefined}>
           <b>{loadText}</b>
         </InfoTooltip></span>
         <span aria-label="Giới hạn độ cong (mm)" title="Giới hạn tham chiếu từ config.toml"><span className="bend-setting-title">Giới hạn độ cong</span>

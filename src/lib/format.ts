@@ -28,6 +28,14 @@ export const fmtInt = (v: number | null | undefined) => (v == null ? "—" : v.t
 /** Load in kg from grams as stored by the PLC. */
 export const fmtKg = (g: number | null | undefined) => fmtNum(g == null ? null : g / 1000, 2);
 
+export const PLC_LOAD_SOURCE_G = "Load từ kết quả đo PLC (g), hiển thị trực tiếp bằng gam; không thay bằng giá trị cấu hình.";
+
+/** Display PLC grams as a rounded integer, retaining the original value. */
+export function fmtGrams(g: number | null | undefined): string {
+  if (g == null || !Number.isFinite(g)) return "—";
+  return g.toLocaleString("vi-VN", { useGrouping: false, minimumIntegerDigits: 4, maximumFractionDigits: 0 });
+}
+
 /** "95,5%" of `part` in `total`. */
 export const fmtRate = (part: number, total: number) =>
   `${(total ? (part * 100) / total : 0).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`;
