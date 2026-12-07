@@ -8,7 +8,6 @@ import type { ReportBranding } from "./reportBranding";
 
 const MAX_ROWS = 1_048_576;
 const numeric = (v: number | null) => v != null && Number.isFinite(v) ? v : null;
-const kg = (g: number | null) => g == null ? null : numeric(g / 1000);
 
 export interface ReportExportOptions {
   label: string;
@@ -59,7 +58,7 @@ function sheet(book: ExcelJS.Workbook, name: string, headers: string[], branding
   return s;
 }
 
-function addRow(s: ExcelJS.Worksheet, values: ExcelJS.CellValue[], decimals: number[], results: number[]) {
+function addRow(s: ExcelJS.Worksheet, values: ExcelJS.CellValue[], decimals: number[], results: number[], integers: number[] = []) {
   if (s.rowCount >= MAX_ROWS) throw new Error("Dữ liệu vượt giới hạn dòng Excel. Hãy chọn khoảng thời gian ngắn hơn.");
   const row = s.addRow(values);
   row.height = 26;
@@ -69,6 +68,7 @@ function addRow(s: ExcelJS.Worksheet, values: ExcelJS.CellValue[], decimals: num
     c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: (row.number - reportHeaderRow(s)) % 2 === 1 ? "FFFFFFFF" : "FFF3F7FB" } };
     c.border = { bottom: { style: "hair", color: { argb: "FFE1E8EF" } } };
     if (decimals.includes(col)) c.numFmt = "0.00";
+    if (integers.includes(col)) c.numFmt = "0";
     if (results.includes(col) && (c.value === "OK" || c.value === "NG")) {
       c.font = { ...c.font, bold: true, color: { argb: c.value === "OK" ? "FF167451" : "FFB43F49" } };
       c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: c.value === "OK" ? "FFE3F5EB" : "FFFFEBEB" } };
@@ -92,15 +92,15 @@ function mergeGroups<T>(s: ExcelJS.Worksheet, rows: T[], startRow: number, key: 
 export function appendExportBatch(book: ExcelJS.Workbook, batch: ExportBatch) {
   const [summary, points, attempts] = book.worksheets;
   batch.sticks.forEach((r) => addRow(summary, [r.id, r.productCode, r.stickNo, fmtDateTime(r.receivedAt), r.recordSeq,
-    resultLabel(r.overallResult), r.buttResult == null ? null : resultLabel(r.buttResult), kg(r.buttLoadG),
-    r.tipResult == null ? null : resultLabel(r.tipResult), kg(r.tipLoadG)], [8, 10], [6, 7, 9]));
+    resultLabel(r.overallResult), r.buttResult == null ? null : resultLabel(r.buttResult), numeric(r.buttLoadG),
+    r.tipResult == null ? null : resultLabel(r.tipResult), numeric(r.tipLoadG)], [], [6, 7, 9], [8, 10]));
   const pointStart = points.rowCount + 1;
   batch.points.forEach((p) => addRow(points, [p.stickId, p.productCode, p.stickNo, p.station, p.pointNo,
     p.skipped ? "—" : numeric(p.positionMm), p.skipped ? "SKIPPED" : resultLabel(p.result), p.skipped ? "—" : p.attemptCount, p.skipped ? "—" : p.decideAttempt], [6], [7]));
   const attemptStart = attempts.rowCount + 1;
-  // Legacy pushDistMm contains actual load in kg from the current PLC: export unchanged.
+  // Legacy pushDistMm contains PLC grams; preserve the value and round only its display.
   batch.attempts.forEach((a) => addRow(attempts, [a.stickId, a.productCode, a.stickNo, a.station, a.pointNo,
-    a.attemptNo, numeric(a.pushDistMm), numeric(a.bendMm)], [7, 8], []));
+    a.attemptNo, numeric(a.pushDistMm), numeric(a.bendMm)], [8], [], [7]));
   mergeGroups(points, batch.points, pointStart, (r) => String(r.stickId), [1, 2, 3]);
   mergeGroups(points, batch.points, pointStart, (r) => `${r.stickId}/${r.station}`, [4]);
   mergeGroups(attempts, batch.attempts, attemptStart, (r) => String(r.stickId), [1, 2, 3]);
@@ -113,9 +113,9 @@ export function createReportWorkbook(branding?: ReportBranding) {
   const book = new ExcelJS.Workbook();
   book.creator = "Phần Mềm Thu Thập Dữ Liệu Độ Cong Gậy Golf";
   book.created = new Date();
-  sheet(book, "Tổng hợp", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Thời gian nhận", "RecordSeq", "Kết quả tổng thể", "Kết quả BUTT", "Lực đè cài đặt BUTT (kg)", "Kết quả TIP", "Lực đè cài đặt TIP (kg)"], branding);
+  sheet(book, "Tổng hợp", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Thời gian nhận", "RecordSeq", "Kết quả tổng thể", "Kết quả BUTT", "Lực đè cài đặt BUTT (g)", "Kết quả TIP", "Lực đè cài đặt TIP (g)"], branding);
   sheet(book, "Điểm đo", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Trạm đo", "Điểm đo", "Vị trí đo (mm)", "Kết quả", "Số lượt đo", "Lượt quyết định"], branding);
-  sheet(book, "Lượt đo", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Trạm đo", "Điểm đo", "Lượt đo", "Lực đè thực tế (kg)", "Độ cong (mm)"], branding);
+  sheet(book, "Lượt đo", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Trạm đo", "Điểm đo", "Lượt đo", "Lực đè thực tế (g)", "Độ cong (mm)"], branding);
   const headerRow = reportHeaderRow(book.worksheets[0]);
   for (const column of [8, 10]) book.worksheets[0].getCell(headerRow, column).note = PLC_LOAD_SOURCE;
   for (const s of book.worksheets.slice(1)) s.getCell(headerRow, 1).note = "Các dòng được gộp theo mã phép đo, trạm và điểm. Dùng sheet Tổng hợp để lọc/sắp xếp.";

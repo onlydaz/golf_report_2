@@ -84,7 +84,7 @@ export function onPollError(cb: (e: PlcError) => void): Promise<UnlistenFn> {
 }
 
 export interface Attempt {
-  /** Actual applied load in kg, confirmed for the current PLC; legacy PushDist name. */ pushDist: number;
+  /** Actual applied load in g from the current PLC; legacy PushDist name. */ pushDist: number;
   /** mm */ bend: number;
 }
 
@@ -103,7 +103,7 @@ export interface Station {
   result: number;
   pointCount: number;
   ngPoint: number;
-  /** PLC setpoint Load in g, retained unchanged; divide by 1000 to display kg. */ load: number;
+  /** PLC setpoint Load in g, retained unchanged; display directly in grams. */ load: number;
   points: Point[];
 }
 

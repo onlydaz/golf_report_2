@@ -10,7 +10,7 @@ import PageHeader from "../../components/PageHeader";
 import { useOpenStick } from "../../lib/useOpenStick";
 import { ResultTag } from "../../components/Result";
 import { db, errorText, type PointSummary, type StickFilter, type StickRow } from "../../lib/db";
-import { PLC_LOAD_SOURCE, fmtDateTime, fmtInt, fmtKg, fmtNum, fmtRate } from "../../lib/format";
+import { PLC_LOAD_SOURCE, fmtDateTime, fmtInt, fmtGrams, fmtNum, fmtRate } from "../../lib/format";
 import { useQuery } from "../../lib/useQuery";
 import { logFrontend } from "../../lib/logging";
 import { skuFilterOptions } from "../../lib/recipe";
@@ -32,8 +32,8 @@ const empty = (description = "Không có dữ liệu theo bộ lọc") => <Empty
 const pointColumns: ColumnsType<PointSummary> = [
   { title: "Trạm / Điểm", render: (_, p) => `${p.station} · P${p.pointNo}`, align: "left" },
   { title: "Vị trí (mm)", render: (_, p) => p.positionMin === p.positionMax ? fmtNum(p.positionMin) : `${fmtNum(p.positionMin)} – ${fmtNum(p.positionMax)}` },
-  { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt TB (kg)</span>, dataIndex: "loadG", render: fmtKg },
-  { title: "Lực đè thực tế TB (kg)", dataIndex: "pushDistMm", render: (v) => fmtNum(v) },
+  { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt TB (g)</span>, dataIndex: "loadG", render: fmtGrams },
+  { title: "Lực đè thực tế TB (g)", dataIndex: "pushDistMm", render: fmtGrams },
   { title: "Độ cong TB (mm)", dataIndex: "bendMm", render: (v) => fmtNum(v) },
   { title: "Số mẫu quyết định", dataIndex: "samples", render: fmtInt },
   { title: "Tổng điểm", dataIndex: "points", render: fmtInt },
@@ -46,8 +46,8 @@ const measurementColumns: ColumnsType<StickRow> = [
   { title: "Thời gian đo", dataIndex: "receivedAt", render: fmtDateTime, width: 180 },
   { title: "SKU", dataIndex: "productCode", render: (v) => v || "Chưa gán SKU" },
   { title: "Số gậy", dataIndex: "stickNo", render: (v) => `#${v}`, width: 90 },
-  { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt BUTT (kg)</span>, dataIndex: "buttLoadG", render: fmtKg, width: 145 },
-  { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt TIP (kg)</span>, dataIndex: "tipLoadG", render: fmtKg, width: 135 },
+  { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt BUTT (g)</span>, dataIndex: "buttLoadG", render: fmtGrams, width: 145 },
+  { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt TIP (g)</span>, dataIndex: "tipLoadG", render: fmtGrams, width: 135 },
   { title: "BUTT", dataIndex: "buttResult", render: (v) => <ResultTag value={v} />, width: 90 },
   { title: "TIP", dataIndex: "tipResult", render: (v) => <ResultTag value={v} />, width: 90 },
   { title: "Overall", dataIndex: "overallResult", render: (v) => <ResultTag value={v} />, width: 90 },

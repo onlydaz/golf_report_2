@@ -2,7 +2,7 @@ import { Button, Empty, Table } from "antd";
 import { EyeOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import type { StickRow } from "../lib/db";
-import { PLC_LOAD_SOURCE, fmtDateTime, fmtKg, fmtNum } from "../lib/format";
+import { PLC_LOAD_SOURCE, fmtDateTime, fmtGrams, fmtNum } from "../lib/format";
 import { ResultTag } from "./Result";
 
 /** Saved results shared by History and Reports; BUTT has four slots and TIP has one. */
@@ -17,12 +17,12 @@ export default function StickTable({ rows, total, page, onPage, onOpen, loading,
     ...(showSku ? [{ title: "SKU", dataIndex: "productCode", width: columnWidth(140), render: (v: string) => v || "Chưa gán SKU" }] : []),
     { title: "BUTT", children: [
       ...[0, 1, 2, 3].map((i) => ({ title: `P${i + 1} (mm)`, key: `b${i}`, width: columnWidth(80), render: (_: unknown, r: StickRow) => fmtNum(r.buttBends[i]) })),
-      { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt (kg)</span>, dataIndex: "buttLoadG", render: fmtKg, width: columnWidth(100) },
+      { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt (g)</span>, dataIndex: "buttLoadG", render: fmtGrams, width: columnWidth(100) },
       { title: "Kết quả", dataIndex: "buttResult", render: (v) => <ResultTag value={v} />, width: columnWidth(80) },
     ] },
     { title: "TIP", children: [
       { title: "P1 (mm)", key: "t0", render: (_, r) => fmtNum(r.tipBends[0]), width: columnWidth(80) },
-      { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt (kg)</span>, dataIndex: "tipLoadG", render: fmtKg, width: columnWidth(100) },
+      { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt (g)</span>, dataIndex: "tipLoadG", render: fmtGrams, width: columnWidth(100) },
       { title: "Kết quả", dataIndex: "tipResult", render: (v) => <ResultTag value={v} />, width: columnWidth(80) },
     ] },
     { title: "Overall", dataIndex: "overallResult", render: (v) => <ResultTag value={v} />, width: columnWidth(90) },

@@ -4,6 +4,7 @@ import type { Content, ContentTable, TableCell, TDocumentDefinitions } from "pdf
 import type ExcelJS from "exceljs";
 import type { StickFilter } from "./db";
 import type { ReportBranding } from "./reportBranding";
+import { fmtGrams } from "./format";
 import { buildReportWorkbook, reportHeaderRow, type ReportExportOptions } from "./reportExcel";
 
 pdfMake.addVirtualFileSystem(pdfFonts);
@@ -36,7 +37,8 @@ function pdfCell(cell: ExcelJS.Cell, rowSpan = 1): TableCell {
   const fill = cell.fill.type === "pattern" ? cell.fill.fgColor?.argb : undefined;
   const value = cell.value;
   return {
-    text: typeof value === "number" && cell.numFmt === "0.00"
+    text: typeof value === "number" && cell.numFmt === "0" ? fmtGrams(value)
+      : typeof value === "number" && cell.numFmt === "0.00"
       ? value.toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false })
       : cell.text,
     alignment: "center",

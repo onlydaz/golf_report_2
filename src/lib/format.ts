@@ -1,6 +1,6 @@
 const pad = (n: number) => String(n).padStart(2, "0");
 
-export const PLC_LOAD_SOURCE = "Load từ kết quả đo PLC (g), chia 1.000 để hiển thị kg; không thay bằng giá trị cấu hình.";
+export const PLC_LOAD_SOURCE = "Load từ kết quả đo PLC (g), hiển thị trực tiếp bằng gam; không thay bằng giá trị cấu hình.";
 
 /** "25/11/2026 10:21:03", local time. */
 export function fmtDateTime(v: string | Date | null | undefined): string {
@@ -28,12 +28,10 @@ export const fmtInt = (v: number | null | undefined) => (v == null ? "—" : v.t
 /** Load in kg from grams as stored by the PLC. */
 export const fmtKg = (g: number | null | undefined) => fmtNum(g == null ? null : g / 1000, 2);
 
-export const PLC_LOAD_SOURCE_G = "Load từ kết quả đo PLC (g), hiển thị trực tiếp bằng gam; không thay bằng giá trị cấu hình.";
-
 /** Display PLC grams as a rounded integer, retaining the original value. */
 export function fmtGrams(g: number | null | undefined): string {
   if (g == null || !Number.isFinite(g)) return "—";
-  return g.toLocaleString("vi-VN", { useGrouping: false, minimumIntegerDigits: 4, maximumFractionDigits: 0 });
+  return g.toLocaleString("vi-VN", { useGrouping: false, maximumFractionDigits: 0 });
 }
 
 /** "95,5%" of `part` in `total`. */

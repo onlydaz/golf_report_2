@@ -16,7 +16,7 @@ import { db, type StickPage, type StickRow, type StickStats } from "../../lib/db
 import { productionApi, productionStatus, type ProductionSelection } from "../../lib/production";
 import { customerOptions } from "../../lib/recipe";
 import { type StickRecord } from "../../lib/plc";
-import { PLC_LOAD_SOURCE_G, fmtInt, fmtGrams, fmtNum, fmtRate, fmtTime } from "../../lib/format";
+import { PLC_LOAD_SOURCE, fmtInt, fmtGrams, fmtNum, fmtRate, fmtTime } from "../../lib/format";
 import "./Monitor.css";
 
 const RECENT_PAGE_SIZE = 6;
@@ -184,7 +184,7 @@ function CurrentStick({
           {r && !r.productCode && <> <Tag>Chưa gán SKU</Tag></>}
         </h2>
         {r && (
-          <span title={PLC_LOAD_SOURCE_G}>
+          <span title={PLC_LOAD_SOURCE}>
             {fmtTime(current.receivedAt)} · Lực đo cài đặt BUTT {fmtGrams(r.butt.load)} g / TIP{" "}
             {fmtGrams(r.tip.load)} g
           </span>

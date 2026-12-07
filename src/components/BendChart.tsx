@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Card, Empty, Select, Spin, Tooltip as InfoTooltip } from "antd";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { StationSettings, StickRow } from "../lib/db";
-import { PLC_LOAD_SOURCE_G, fmtDateTime, fmtGrams, fmtNum } from "../lib/format";
+import { PLC_LOAD_SOURCE, fmtDateTime, fmtGrams, fmtNum } from "../lib/format";
 import type { StickRecord } from "../lib/plc";
 import { colors, pointColors } from "../theme/tokens";
 import { decidingAttempt, measuredPoints, stationPoints, stationOf, type StationKey } from "./stick";
@@ -101,7 +101,7 @@ export default function BendChart({
       }
     >
       <div className="bend-settings">
-        <span aria-label="Lực đo cài đặt (g)" title={PLC_LOAD_SOURCE_G}><span className="bend-setting-title">Lực đo cài đặt</span>
+        <span aria-label="Lực đo cài đặt (g)" title={PLC_LOAD_SOURCE}><span className="bend-setting-title">Lực đo cài đặt</span>
           <span className="bend-setting-unit">(g)</span><b>{fmtGrams(s?.load)}</b></span>
         <span aria-label="Lực đo thực tế (g)"><span className="bend-setting-title">Lực đo thực tế</span>
           <span className="bend-setting-unit">(g)</span><InfoTooltip title={!uniformLoad && loads.length
