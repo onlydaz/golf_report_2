@@ -117,8 +117,8 @@ pub async fn get(pool: &PgPool, sku: &str) -> Result<Recipe, String> {
     Ok(recipe)
 }
 
-pub async fn save(pool: &PgPool, mut input: SaveRecipe) -> Result<Recipe, String> {
-    input.validate_and_normalize()?;
+pub async fn save(pool: &PgPool, input: SaveRecipe) -> Result<Recipe, String> {
+    input.validate()?;
     let mut tx = pool.begin().await.map_err(db_error)?;
     let mut current = load(&mut tx, &input.sku, true).await?;
     if current.summary.recipe_rev != input.recipe_rev {
@@ -232,7 +232,7 @@ mod tests {
             load: Some(i as f64 + 30.0),
             bend: Some(i as f64 + 40.0),
         });
-        input.validate_and_normalize().unwrap();
+        input.validate().unwrap();
         let first = save(&pool, input.clone()).await.unwrap();
         assert!(first.summary.configured);
         assert_eq!(first.summary.recipe_rev, 1);

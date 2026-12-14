@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Alert, Button, Card, DatePicker, Empty, Select, Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import type { Dayjs } from "dayjs";
 import { useLive } from "../../app/LiveProvider";
 import PageHeader from "../../components/PageHeader";
@@ -9,6 +8,7 @@ import StickTable from "../../components/StickTable";
 import { useOpenStick } from "../../lib/useOpenStick";
 import { db, type SkuSummary, type StickFilter } from "../../lib/db";
 import { fmtDateTime, fmtInt, fmtRate } from "../../lib/format";
+import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { useQuery } from "../../lib/useQuery";
 import { skuFilterOptions } from "../../lib/recipe";
 import "./History.css";
@@ -49,46 +49,58 @@ export default function History() {
   const connected = dbStatus.connected;
   const [draft, setDraft] = useState<Draft>({});
   const [filter, setFilter] = useState<StickFilter>({});
-  const [reload, setReload] = useState(0);
-  const [selected, setSelected] = useState<string>();
+  const [selectedSku, setSelected] = useState<string>();
   const [page, setPage] = useState(1);
+  const [skuPage, setSkuPage] = useState(1);
+  const [skuSearch, setSkuSearch] = useState("");
+  const debouncedSkuSearch = useDebouncedValue(skuSearch, 300);
   const openStick = useOpenStick();
   const [filterError, setFilterError] = useState("");
 
-  const skuOptions = useQuery(connected, () => db.skus({}), [reload]);
-  const stats = useQuery(connected, () => db.stats(filter), [filter, reload], false);
-  const skus = useQuery(connected, () => db.skus(filter), [filter, reload], false);
-
-  // Keep the selected SKU if it is still in the result, else take the most recent one.
+  const skuOptions = useQuery(connected, () => db.skus({}), [], false);
+  const stats = useQuery(connected, () => db.stats(filter), [filter], false);
+  const hasFilter = Object.values(filter).some((value) => value !== undefined);
+  const filteredSkus = useQuery(connected && hasFilter, () => db.skus(filter), [filter], false);
+  // The unfiltered summary already supplies the SKU table and dropdown.
+  const skus = hasFilter ? filteredSkus : skuOptions;
   const skuList = skus.data;
-  useEffect(() => {
-    if (!skuList) return;
-    setSelected((cur) => (cur !== undefined && skuList.some((s) => s.productCode === cur) ? cur : skuList[0]?.productCode));
-  }, [skuList]);
+  const selected = skuList?.some((s) => s.productCode === selectedSku)
+    ? selectedSku : skuList?.[0]?.productCode;
 
   const sticks = useQuery(
     connected && selected !== undefined,
     () => db.list({ ...filter, productCode: selected }, page, PAGE_SIZE),
-    [filter, selected, page, reload],
+    [filter, selected, page],
     false,
   );
 
-  const apply = () => {
-    if (draft.from && draft.to && draft.from.isAfter(draft.to, "day")) {
-      setFilterError("Từ ngày phải trước hoặc bằng Đến ngày.");
-      return;
-    }
-    setFilterError("");
+  const updateDraft = (patch: Partial<Draft>) => {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    const complete = (!next.from && !next.to) || (!!next.from && !!next.to);
+    const valid = complete && !(next.from && next.to && next.from.isAfter(next.to, "day"));
+    setFilterError(valid ? "" : "Chọn đủ ngày và bảo đảm Từ ngày không sau Đến ngày.");
+    // Other controls still apply immediately while the date range is incomplete.
+    const nextFilter = {
+      ...filter,
+      productCode: next.productCode,
+      result: next.result,
+      ...(valid ? toFilter(next) : {}),
+    };
+    if (JSON.stringify(nextFilter) === JSON.stringify(filter)) return;
     setSelected(undefined);
     setPage(1);
-    setFilter(toFilter(draft));
+    setSkuPage(1);
+    setFilter(nextFilter);
   };
   const reset = () => {
     setDraft({});
+    setSkuSearch("");
     setSelected(undefined);
     setFilterError("");
     setPage(1);
-    setFilter({});
+    setSkuPage(1);
+    setFilter((current) => Object.values(current).some((value) => value !== undefined) ? {} : current);
   };
 
   const s = stats.data;
@@ -110,31 +122,28 @@ export default function History() {
       <PageHeader pageKey="/history" />
 
       <Card className="section-card history-filters">
-        <form
-          className="history-filter-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            apply();
-          }}
-        >
+        <form className="history-filter-row" onSubmit={(e) => e.preventDefault()}>
           <label className="filter-field">
             <span>Từ ngày</span>
-            <DatePicker value={draft.from} format="DD/MM/YYYY" placeholder="Chọn ngày" onChange={(v) => setDraft((d) => ({ ...d, from: v }))} />
+            <DatePicker value={draft.from} format="DD/MM/YYYY" placeholder="Chọn ngày" onChange={(v) => updateDraft({ from: v })} />
           </label>
           <label className="filter-field">
             <span>Đến ngày</span>
-            <DatePicker value={draft.to} format="DD/MM/YYYY" placeholder="Chọn ngày" onChange={(v) => setDraft((d) => ({ ...d, to: v }))} />
+            <DatePicker value={draft.to} format="DD/MM/YYYY" placeholder="Chọn ngày" onChange={(v) => updateDraft({ to: v })} />
           </label>
           <label className="filter-field">
             <span>SKU</span>
             <Select
               showSearch
+              onSearch={setSkuSearch}
+              onOpenChange={() => setSkuSearch("")}
+              filterOption={(_, option) => String(option?.label ?? "").toLocaleLowerCase("vi").includes(debouncedSkuSearch.toLocaleLowerCase("vi"))}
               allowClear
               placeholder="Tất cả SKU"
               value={draft.productCode}
               loading={skuOptions.loading}
-              options={skuFilterOptions([], (skuOptions.data ?? []).map(row => row.productCode))}
-              onChange={(v) => setDraft((d) => ({ ...d, productCode: v }))}
+              options={skuFilterOptions((skuOptions.data ?? []).map(row => row.productCode))}
+              onChange={(v) => updateDraft({ productCode: v })}
             />
           </label>
           <label className="filter-field">
@@ -148,23 +157,16 @@ export default function History() {
                 { value: 2, label: "NG" },
                 { value: 0, label: "Chưa đo" },
               ]}
-              onChange={(v) => setDraft((d) => ({ ...d, result: v }))}
+              onChange={(v) => updateDraft({ result: v })}
             />
           </label>
           <div className="history-filter-actions">
-            <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>Lọc</Button>
             <Button onClick={reset}>Đặt lại</Button>
           </div>
         </form>
         {filterError && <Alert type="warning" showIcon title={filterError} />}
       </Card>
 
-      <div className="history-section-heading">
-        <span>Toàn bộ kết quả theo bộ lọc đã áp dụng</span>
-        <Button size="small" icon={<ReloadOutlined />} onClick={() => setReload((n) => n + 1)} disabled={!connected}>
-          Tải lại
-        </Button>
-      </div>
       {error && <Alert type="error" showIcon title={error} />}
 
       <section className="history-stats" aria-label="Thống kê theo bộ lọc">
@@ -188,7 +190,7 @@ export default function History() {
           loading={skus.loading}
           dataSource={skus.data}
           columns={skuColumns}
-          pagination={{ pageSize: 10, showSizeChanger: false, hideOnSinglePage: true }}
+          pagination={{ current: skuPage, onChange: setSkuPage, pageSize: 10, showSizeChanger: false, hideOnSinglePage: true }}
           scroll={{ x: 900 }}
           rowClassName={(r) => (r.productCode === selected ? "history-sku-selected" : "")}
           onRow={(r) => ({

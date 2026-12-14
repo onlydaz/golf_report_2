@@ -83,16 +83,16 @@ pub struct StickStats {
     pub tip_ng: i64,
 }
 
-pub async fn stick_stats(pool: &PgPool, f: &StickFilter) -> Result<StickStats, sqlx::Error> {
-    let mut qb = QueryBuilder::new(
-        "SELECT count(*) AS total, \
+pub(super) const STICK_STATS_SELECT: &str = "SELECT count(*) AS total, \
          count(*) FILTER (WHERE s.overall_result = 1) AS ok, \
          count(*) FILTER (WHERE s.overall_result = 2) AS ng, \
          count(*) FILTER (WHERE b.result = 1) AS butt_ok, \
          count(*) FILTER (WHERE b.result = 2) AS butt_ng, \
          count(*) FILTER (WHERE t.result = 1) AS tip_ok, \
-         count(*) FILTER (WHERE t.result = 2) AS tip_ng",
-    );
+         count(*) FILTER (WHERE t.result = 2) AS tip_ng";
+
+pub async fn stick_stats(pool: &PgPool, f: &StickFilter) -> Result<StickStats, sqlx::Error> {
+    let mut qb = QueryBuilder::new(STICK_STATS_SELECT);
     qb.push(JOIN_STATIONS);
     push_filter(&mut qb, f);
     qb.build_query_as().fetch_one(pool).await

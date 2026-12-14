@@ -19,7 +19,7 @@ export interface RecipeStation {
   bendTol: number | null;
   points: RecipePoint[];
 }
-export interface RecipeSummary {
+interface RecipeSummary {
   id: number;
   customer: string;
   sku: string;
@@ -40,8 +40,8 @@ export interface RecipeCatalog {
 export const customerOptions = (recipes: RecipeSummary[]) =>
   [...new Set(recipes.map(recipe => recipe.customer))].map(value => ({ value, label: value }));
 
-export const skuFilterOptions = (recipes: RecipeSummary[], measuredSkus: string[]) =>
-  [...new Set([...recipes.map(recipe => recipe.sku), ...measuredSkus])]
+export const skuFilterOptions = (measuredSkus: string[]) =>
+  [...new Set(measuredSkus)]
     .sort((a, b) => a.localeCompare(b))
     .map(value => ({ value, label: value || "Chưa gán SKU" }));
 
@@ -58,15 +58,6 @@ export interface RecipeTransferReport {
   outcome: "success" | "failed" | "unknown";
   message: string;
   failure?: RecipeFailure | null;
-}
-
-/** An IPC failure is not evidence that the PLC rejected or never received a write. */
-export function transferFailure(error: unknown): RecipeTransferReport {
-  if (typeof error === "object" && error !== null && "kind" in error && "message" in error
-    && (error.kind === "failed" || error.kind === "unknown") && typeof error.message === "string") {
-    return { outcome: error.kind, message: error.message };
-  }
-  return { outcome: "unknown", message: "Mất phản hồi thao tác nạp. Chưa xác định kết quả; kiểm tra PLC trước khi thực hiện lại. Không tự động nạp lại." };
 }
 
 export function recipeApplyBlockReason(recipe: Recipe | undefined, dirty: boolean,
@@ -90,10 +81,6 @@ export const recipeApi = {
   }),
   apply: (sku: string, recipeRev: number) => invoke<RecipeTransferReport>("recipe_apply", { sku, recipeRev }),
 };
-
-export const emptyPoint = (): RecipePoint => ({
-  posLinear: null, posPressFixed: null, posForce: null, load: null, bend: null,
-});
 
 const real = (value: number | null) => value !== null && Number.isFinite(value) && Number.isFinite(Math.fround(value));
 const integer = (value: number | null, min: number, max: number) =>

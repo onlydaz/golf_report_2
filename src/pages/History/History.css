@@ -13,8 +13,7 @@
 .history-filter-row .ant-btn { min-height: 38px; font-size: 14px; }
 .history-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
-.history-section-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-.history-section-heading > span, .history-note { color: var(--c-navy-500); font-size: 13px; }
+.history-note { color: var(--c-navy-500); font-size: 13px; }
 
 .history-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 .history-stat .ant-card-body { padding: 16px; }
@@ -27,8 +26,7 @@
 .history-stat-green strong, .history-ok { color: var(--c-ok-text); }
 .history-stat-red strong, .history-ng { color: var(--c-ng-text); }
 
-.history-table .ant-table-cell { text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
-.history-table .ant-table-cell { padding: 10px 14px !important; }
+.history-table .ant-table-cell { text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; padding: 10px 14px !important; }
 .history-stat { min-height: 112px; }
 .history-sku-table .ant-table-row:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; }
 .history-table .ant-table-thead > tr > th { color: var(--c-navy-700); font-weight: 600; }

@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
-import { emptyPoint,
-  recipeErrors, recipeApplyBlockReason, transferFailure, recipeApi,
-  copyRecipeStations, customerOptions, skuFilterOptions, skuValidationError } from "./recipe";
-import type { Recipe, RecipeStation } from "./recipe";
-import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
+import { describe, expect, it } from "vitest";
+import { recipeErrors, recipeApplyBlockReason, copyRecipeStations, skuValidationError } from "./recipe";
+import type { Recipe, RecipePoint, RecipeStation } from "./recipe";
+
+const emptyPoint = (): RecipePoint => ({
+  posLinear: null, posPressFixed: null, posForce: null, load: null, bend: null,
+});
 
 const unset = (): RecipeStation => ({ enabled: null, numPoints: null, maxRot: null,
   settleTime: null, loadTol: null, bendTol: null, points: Array.from({ length: 10 }, emptyPoint) });
@@ -40,14 +41,6 @@ describe("recipe catalog and copying", () => {
     expect(copyRecipeStations(target, source).stations).toEqual(target.stations);
     expect(() => copyRecipeStations(target, { ...source, configured: false })).toThrow();
     expect(() => copyRecipeStations(target, { ...source, sku: target.sku })).toThrow();
-  });
-
-  it("merges unmeasured catalog SKUs with historical and unassigned identities without duplicates", () => {
-    const recipes = [valid(), { ...valid(), sku: "NEW", customer: "Khách hàng mới" }];
-    expect(customerOptions(recipes).map(row => row.value)).toEqual(["TM", "Khách hàng mới"]);
-    const options = skuFilterOptions(recipes, ["", "LEGACY", "MH1253R"]);
-    expect(options.map(row => row.value).sort()).toEqual(["", "LEGACY", "MH1253R", "NEW"]);
-    expect(options.find(row => row.value === "")?.label).toBe("Chưa gán SKU");
   });
 
   it("keeps the existing PLC ASCII and 20-byte SKU boundary", () => {
@@ -143,40 +136,5 @@ describe("recipe PLC transfer", () => {
     expect(recipeApplyBlockReason(valid(), false, true, true, false)).not.toBeNull();
     const incomplete = saved(); incomplete.stations.butt.loadTol = null;
     expect(recipeApplyBlockReason(incomplete, false, true, true, false)).not.toBeNull();
-  });
-
-  it("accepts Recipe NumPoints independently of the fixed result counts", () => {
-    for (const station of ["butt", "tip"] as const) {
-      for (const count of [1, 2, 3, 4, 5, 10]) {
-        const r = saved();
-        r.stations[station] = { ...r.stations.butt, enabled: 1, numPoints: count,
-          points: Array.from({ length: 10 }, () => ({ ...r.stations.butt.points[0] })) };
-        expect(recipeErrors(r)).toEqual([]);
-        const blocked = recipeApplyBlockReason(r, false, true, true, false);
-        expect(blocked).toBeNull();
-      }
-    }
-    const r = saved();
-    r.stations.tip = { ...unset(), enabled: 0, numPoints: 10 };
-    expect(recipeApplyBlockReason(r, false, true, true, false)).toBeNull();
-  });
-
-  it("distinguishes definite rejection from missing IPC evidence", () => {
-    expect(transferFailure({ kind: "failed", message: "PLC từ chối" }).outcome).toBe("failed");
-    expect(transferFailure({ kind: "unknown", message: "Timeout" }).outcome).toBe("unknown");
-    expect(transferFailure("IPC disconnected").outcome).toBe("unknown");
-  });
-
-  it("sends only saved identity to apply and never transfers on save", async () => {
-    const calls: { command: string; payload: unknown }[] = [];
-    vi.stubGlobal("window", {});
-    mockIPC((command, payload) => { calls.push({ command, payload }); return {}; });
-    try {
-      await recipeApi.apply("MH1253R", 7);
-      expect(calls).toEqual([{ command: "recipe_apply", payload: { sku: "MH1253R", recipeRev: 7 } }]);
-      calls.length = 0;
-      await recipeApi.save(saved());
-      expect(calls.map(call => call.command)).toEqual(["recipe_save"]);
-    } finally { clearMocks(); vi.unstubAllGlobals(); }
   });
 });

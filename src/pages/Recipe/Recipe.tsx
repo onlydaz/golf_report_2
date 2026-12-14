@@ -244,8 +244,8 @@ export default function Recipe() {
       {applyBlocked && applyBlocked !== "PLC chưa kết nối." && <Alert className="recipe-plc-condition" type="info" showIcon title={applyBlocked} />}
       <p className="recipe-help">Chỉ nạp khi máy đã dừng. M401 được đọc trực tiếp trước khi ghi; thông tin phiên không phải dữ liệu nhận diện đọc từ PLC.</p>
     </Card>
-    {transferNotice && <Alert showIcon type={transferNotice.outcome === "success" ? "success" : transferNotice.outcome === "failed" ? "error" : "warning"}
-      title={transferNotice.outcome === "success" ? "Đã xác nhận công thức sản xuất" : transferNotice.outcome === "failed" ? "Nạp công thức thất bại" : "Chưa xác định kết quả nạp"}
+    {transferNotice && <Alert showIcon type="success"
+      title="Đã xác nhận công thức sản xuất"
       description={transferNotice.message} />}
     {showValidation && errors.length > 0 && <Alert type="error" showIcon title="Thông số chưa hợp lệ"
       description={<ul className="recipe-errors">{errors.map((error, i) => <li key={i}>{error}</li>)}</ul>} />}

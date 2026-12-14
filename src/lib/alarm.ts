@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export type AlarmQuality = "waiting" | "fresh" | "disconnected" | "paused" | "error" | "stale";
+type AlarmQuality = "waiting" | "fresh" | "disconnected" | "paused" | "error" | "stale";
 export type AlarmStation = 2 | 3 | 5;
 export const alarmStations: AlarmStation[] = [2, 3, 5];
 export const alarmStationName = (station: number) =>
@@ -17,7 +17,7 @@ export interface AlarmRow {
   firstObservedAt: string | null;
   observationGap: boolean;
 }
-export interface AlarmBlock {
+interface AlarmBlock {
   startAddress: number;
   count: number;
   quality: AlarmQuality;

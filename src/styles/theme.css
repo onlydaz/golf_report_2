@@ -1,4 +1,4 @@
-/* Shared theme, carried over from golf-report v1 (see docs/ui-theme.md).
+/* Shared theme, carried over from golf-report v1.
    Values mirror src/theme/tokens.ts. */
 
 :root {
@@ -10,7 +10,6 @@
   --c-navy-600: #486581;
   --c-navy-500: #526b83;
   --c-navy-400: #627d98;
-  --c-navy-300: #829ab1;
   --c-border: #dce5ed;
   --c-border-soft: #e6edf3;
   --c-page-bg: #f4f7fa;
@@ -54,7 +53,7 @@ body { margin: 0; min-width: 760px; background: var(--c-page-bg); }
   margin: 0; font-family: var(--font-display); font-size: 26px; font-weight: 700;
   line-height: 1.2; letter-spacing: -0.7px; color: var(--c-navy-900);
 }
-.page-status { display: flex; gap: 8px; margin-left: auto; }
+.page-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .page-status-pill {
   display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px;
   font-size: 13px; font-weight: 600;
@@ -65,7 +64,7 @@ body { margin: 0; min-width: 760px; background: var(--c-page-bg); }
 .page-status-unverified { background: #edf1f5; color: var(--c-navy-500); }
 
 /* Cards. */
-.section-card { border: 1px solid var(--c-border-soft); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+.section-card { min-width: 0; border: 1px solid var(--c-border-soft); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
 .kicker { color: var(--c-navy-600); font-size: 15px; font-weight: 600; margin-bottom: 8px; letter-spacing: .03em; }
 .num { font-variant-numeric: tabular-nums; }
 
@@ -93,7 +92,6 @@ body { margin: 0; min-width: 760px; background: var(--c-page-bg); }
 
 .ant-tag { border-radius: 999px; }
 
-.section-card { min-width: 0; }
 .section-card .ant-card-head-wrapper { gap: 10px; flex-wrap: wrap; padding-block: 10px; }
 .section-card .ant-card-head-title { white-space: normal; overflow: visible; font-size: 18px; color: var(--c-navy-800); }
 .section-card .ant-card-extra { max-width: 100%; }

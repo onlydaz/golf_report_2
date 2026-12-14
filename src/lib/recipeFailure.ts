@@ -1,4 +1,4 @@
-export interface RegisterEvidence {
+interface RegisterEvidence {
   address: string;
   name: string;
   value: string | null;

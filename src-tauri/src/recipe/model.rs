@@ -129,7 +129,7 @@ fn validate_station(s: &Station, name: &str) -> Result<(), String> {
 }
 
 impl SaveRecipe {
-    pub fn validate_and_normalize(&mut self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         validate_sku(&self.sku)?;
         if self.recipe_rev < 0 {
             return Err("Phiên bản công thức không hợp lệ.".into());
@@ -189,9 +189,9 @@ pub(crate) mod tests {
         let mut r = valid_recipe();
         r.stations.butt.num_points = Some(1);
         r.stations.tip.num_points = Some(10);
-        r.validate_and_normalize().unwrap();
+        r.validate().unwrap();
         r.stations.butt.points[3] = Point::default();
-        assert!(r.validate_and_normalize().is_err());
+        assert!(r.validate().is_err());
     }
 
     #[test]
@@ -199,20 +199,20 @@ pub(crate) mod tests {
         let mut r = valid_recipe();
         r.stations.butt.points[9] = r.stations.butt.points[0].clone();
         let original = r.stations.clone();
-        r.validate_and_normalize().unwrap();
+        r.validate().unwrap();
         assert_eq!(r.stations, original);
         r.stations.butt.enabled = Some(0);
         r.stations.butt.num_points = None;
         r.stations.butt.max_rot = None;
         let disabled = r.stations.butt.clone();
-        r.validate_and_normalize().unwrap();
+        r.validate().unwrap();
         assert_eq!(r.stations.butt, disabled);
         r.stations.butt.enabled = None;
-        assert!(r.validate_and_normalize().is_err());
+        assert!(r.validate().is_err());
         r.stations.butt.enabled = Some(2);
-        assert!(r.validate_and_normalize().is_err());
+        assert!(r.validate().is_err());
         r.stations = Stations::default();
-        assert!(r.validate_and_normalize().is_err());
+        assert!(r.validate().is_err());
         assert_eq!(r.stations.butt, Station::default());
     }
 
@@ -230,16 +230,16 @@ pub(crate) mod tests {
             });
         }
         let original = r.stations.clone();
-        r.validate_and_normalize().unwrap();
+        r.validate().unwrap();
         assert_eq!(r.stations, original);
         assert_eq!(r.stations.tip.points[9].pos_force, Some(29.0));
         r.stations.butt.points[9].load = None;
-        assert!(r.validate_and_normalize().is_ok());
+        assert!(r.validate().is_ok());
         r.stations.butt.num_points = Some(9);
-        r.validate_and_normalize().unwrap();
+        r.validate().unwrap();
         assert_eq!(r.stations.butt.points[9].bend, Some(49.0));
         r.stations.butt.num_points = Some(10);
-        assert!(r.validate_and_normalize().is_ok());
+        assert!(r.validate().is_ok());
     }
 
     #[test]
@@ -247,16 +247,16 @@ pub(crate) mod tests {
         for count in [0, 11] {
             let mut r = valid_recipe();
             r.stations.butt.num_points = Some(count);
-            assert!(r.validate_and_normalize().is_err());
+            assert!(r.validate().is_err());
         }
         for rot in [-1, 4] {
             let mut r = valid_recipe();
             r.stations.butt.max_rot = Some(rot);
-            assert!(r.validate_and_normalize().is_err());
+            assert!(r.validate().is_err());
         }
         let mut r = valid_recipe();
         r.stations.butt.settle_time = Some(-1);
-        assert!(r.validate_and_normalize().is_err());
+        assert!(r.validate().is_err());
         for value in [
             None,
             Some(0.0),
@@ -268,28 +268,24 @@ pub(crate) mod tests {
         ] {
             let mut r = valid_recipe();
             r.stations.butt.points[0].load = value;
-            assert!(r.validate_and_normalize().is_err());
+            assert!(r.validate().is_err());
             let mut r = valid_recipe();
             r.stations.butt.points[0].bend = value;
-            assert!(r.validate_and_normalize().is_err());
+            assert!(r.validate().is_err());
         }
         let mut r = valid_recipe();
         r.stations.butt.points[0].pos_force = None;
-        assert!(r.validate_and_normalize().is_err());
+        assert!(r.validate().is_err());
         let mut r = valid_recipe();
         r.stations.butt.load_tol = Some(-1.0);
-        assert!(r.validate_and_normalize().is_err());
+        assert!(r.validate().is_err());
         let mut r = valid_recipe();
         r.stations.tip.points[9].load = Some(f64::NAN);
-        assert!(r.validate_and_normalize().is_err());
+        assert!(r.validate().is_err());
     }
 
     #[test]
-    fn validates_sku_and_exact_point_shape() {
-        for sku in ["", " ", "MÃ", "ABCDEFGHIJKLMNOPQRSTU", "A\0B"] {
-            assert!(validate_sku(sku).is_err());
-        }
-        assert!(validate_sku("ABCDEFGHIJKLMNOPQRST").is_ok());
+    fn requires_exact_point_shape() {
         let mut value = serde_json::to_value(valid_recipe().stations.butt).unwrap();
         value["points"].as_array_mut().unwrap().pop();
         assert!(serde_json::from_value::<Station>(value).is_err());

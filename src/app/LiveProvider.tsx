@@ -24,7 +24,7 @@ export type SaveState =
   | { state: "error"; message: string };
 
 /** Last record read from the PLC in this run, with its save outcome. */
-export interface LiveRecord {
+interface LiveRecord {
   productionSession: string;
   record: StickRecord;
   receivedAt: Date;

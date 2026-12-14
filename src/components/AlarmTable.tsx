@@ -13,7 +13,7 @@ export function AlarmNotice({ snapshot }: { snapshot: AlarmSnapshot | null }) {
     description={snapshot.reason ?? "Chưa cập nhật đủ dữ liệu; giữ trạng thái cuối đã biết."} />;
 }
 
-export function AlarmState({ row, snapshot }: { row: AlarmRow; snapshot: AlarmSnapshot }) {
+function AlarmState({ row, snapshot }: { row: AlarmRow; snapshot: AlarmSnapshot }) {
   if (row.active === null) return <Tag>Chưa có dữ liệu</Tag>;
   const fresh = alarmRowFresh(snapshot, row);
   return <span className="alarm-state">

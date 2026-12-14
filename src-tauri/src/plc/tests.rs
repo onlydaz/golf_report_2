@@ -12,6 +12,7 @@ use tokio_modbus::server::Service;
 use tokio_modbus::{ExceptionCode, Request, Response};
 
 use super::*;
+use super::poller::write_pc_read_count;
 
 /// Covers the X212PI data table D25000..D25499.
 const REG_COUNT: usize = 25500;
@@ -114,6 +115,9 @@ impl Service for FakePlc {
                     let mut regs = regs.lock().unwrap();
                     let slot = regs.get_mut(addr as usize).ok_or(ExceptionCode::IllegalDataAddress)?;
                     *slot = v;
+                    if addr == registers::control::START + registers::control::PC_READ_DONE && v == 1 {
+                        regs[usize::from(registers::control::START + registers::control::DATA_READY)] = 0;
+                    }
                     Ok(Response::WriteSingleRegister(addr, v))
                 }
                 Request::WriteMultipleRegisters(addr, values) => {

@@ -89,7 +89,7 @@ function mergeGroups<T>(s: ExcelJS.Worksheet, rows: T[], startRow: number, key: 
 }
 
 /** A complete stick belongs to one batch, so merged groups never cross batch boundaries. */
-export function appendExportBatch(book: ExcelJS.Workbook, batch: ExportBatch) {
+function appendExportBatch(book: ExcelJS.Workbook, batch: ExportBatch) {
   const [summary, points, attempts] = book.worksheets;
   batch.sticks.forEach((r) => addRow(summary, [r.id, r.productCode, r.stickNo, fmtDateTime(r.receivedAt), r.recordSeq,
     resultLabel(r.overallResult), r.buttResult == null ? null : resultLabel(r.buttResult), numeric(r.buttLoadG),
@@ -109,7 +109,7 @@ export function appendExportBatch(book: ExcelJS.Workbook, batch: ExportBatch) {
   summary.autoFilter = { from: { row: reportHeaderRow(summary), column: 1 }, to: { row: summary.rowCount, column: 10 } };
 }
 
-export function createReportWorkbook(branding?: ReportBranding) {
+function createReportWorkbook(branding?: ReportBranding) {
   const book = new ExcelJS.Workbook();
   book.creator = "Phần Mềm Thu Thập Dữ Liệu Độ Cong Gậy Golf";
   book.created = new Date();
@@ -124,7 +124,7 @@ export function createReportWorkbook(branding?: ReportBranding) {
 
 /** Both output formats consume this same workbook, query paging and chart sequence. */
 export async function buildReportWorkbook(filter: StickFilter, onProgress: (count: number) => void,
-  charts?: ReportExportOptions, options: { measuredPointsOnly?: boolean } = {}) {
+  charts?: ReportExportOptions) {
   const book = createReportWorkbook(charts?.branding);
   const chartImages: ReportChartImage[] = [];
   let afterId = 0;
@@ -134,9 +134,7 @@ export async function buildReportWorkbook(filter: StickFilter, onProgress: (coun
     const batch = await db.exportBatch(filter, afterId, maxId);
     maxId = batch.maxId;
     // Filter before adding and merging rows so the existing Excel layout stays aligned.
-    const exportBatch = options.measuredPointsOnly
-      ? { ...batch, points: batch.points.filter(p => !p.skipped && p.attemptCount > 0) }
-      : batch;
+    const exportBatch = { ...batch, points: batch.points.filter(p => !p.skipped && p.attemptCount > 0) };
     appendExportBatch(book, exportBatch);
     count += batch.sticks.length;
     onProgress(count);
@@ -181,6 +179,6 @@ export async function buildReportWorkbook(filter: StickFilter, onProgress: (coun
 
 export async function buildReportExcel(filter: StickFilter, onProgress: (count: number) => void,
   charts?: ReportExportOptions) {
-  const result = await buildReportWorkbook(filter, onProgress, charts, { measuredPointsOnly: true });
+  const result = await buildReportWorkbook(filter, onProgress, charts);
   return result ? { bytes: new Uint8Array(await result.book.xlsx.writeBuffer()), count: result.count } : null;
 }

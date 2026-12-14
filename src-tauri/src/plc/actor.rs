@@ -12,9 +12,7 @@ use super::{PlcConfig, PlcError, PlcHandle};
 #[derive(Debug, Clone)]
 pub enum PlcOp {
     ReadCoils { addr: u16, count: u16 },
-    ReadDiscreteInputs { addr: u16, count: u16 },
     ReadHoldingRegisters { addr: u16, count: u16 },
-    ReadInputRegisters { addr: u16, count: u16 },
     WriteSingleRegister { addr: u16, value: u16 },
     WriteMultipleRegisters { addr: u16, values: Vec<u16> },
 }
@@ -159,13 +157,11 @@ async fn connect(
 
 fn log_request_error(op: &PlcOp, error: &PlcError) {
     let addr = match op {
-        PlcOp::ReadCoils { addr, .. } | PlcOp::ReadDiscreteInputs { addr, .. }
-        | PlcOp::ReadHoldingRegisters { addr, .. } | PlcOp::ReadInputRegisters { addr, .. }
+        PlcOp::ReadCoils { addr, .. } | PlcOp::ReadHoldingRegisters { addr, .. }
         | PlcOp::WriteSingleRegister { addr, .. }
         | PlcOp::WriteMultipleRegisters { addr, .. } => *addr,
     };
-    let reading = matches!(op, PlcOp::ReadCoils { .. } | PlcOp::ReadDiscreteInputs { .. }
-        | PlcOp::ReadHoldingRegisters { .. } | PlcOp::ReadInputRegisters { .. });
+    let reading = matches!(op, PlcOp::ReadCoils { .. } | PlcOp::ReadHoldingRegisters { .. });
     let timeout = matches!(error, PlcError::Disconnected(reason) if reason == "request timeout");
     let code = match error { PlcError::Exception { code, .. } => Some(*code), _ => None };
     crate::logging::Entry::new("ERROR", "PLC", if reading { "plc_read_failed" } else { "plc_write_failed" },
@@ -196,14 +192,8 @@ async fn execute(ctx: &mut Context, op: &PlcOp, req_timeout: Duration) -> Result
                         "unexpected FC01 response").into()),
                 }
             }
-            PlcOp::ReadDiscreteInputs { addr, count } => {
-                ctx.read_discrete_inputs(*addr, *count).await?.map(PlcValue::Bits)
-            }
             PlcOp::ReadHoldingRegisters { addr, count } => {
                 ctx.read_holding_registers(*addr, *count).await?.map(PlcValue::Words)
-            }
-            PlcOp::ReadInputRegisters { addr, count } => {
-                ctx.read_input_registers(*addr, *count).await?.map(PlcValue::Words)
             }
             PlcOp::WriteSingleRegister { addr, value } => {
                 ctx.write_single_register(*addr, *value).await?.map(|()| PlcValue::Unit)

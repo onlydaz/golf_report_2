@@ -1,5 +1,5 @@
 /**
- * UI theme, carried over from golf-report v1 (see docs/ui-theme.md).
+ * UI theme, carried over from golf-report v1.
  * Keep colors here so TSX, CSS (styles/theme.css) and Recharts stay in sync.
  */
 import type { ThemeConfig } from "antd";

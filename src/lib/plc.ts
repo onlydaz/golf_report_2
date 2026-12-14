@@ -37,13 +37,6 @@ export interface PlcError {
 
 export const plc = {
   status: () => invoke<PlcStatus>("plc_status"),
-  readCoils: (addr: number, count: number) => invoke<boolean[]>("plc_read_coils", { addr, count }),
-  readDiscreteInputs: (addr: number, count: number) =>
-    invoke<boolean[]>("plc_read_discrete_inputs", { addr, count }),
-  readHoldingRegisters: (addr: number, count: number) =>
-    invoke<number[]>("plc_read_holding_registers", { addr, count }),
-  readInputRegisters: (addr: number, count: number) =>
-    invoke<number[]>("plc_read_input_registers", { addr, count }),
 };
 
 /** Subscribe to connection status changes. */
@@ -67,11 +60,6 @@ export interface ControlArea {
   /** Raw words D25000..D25019. */
   raw: number[];
 }
-
-export const readControlArea = () => invoke<ControlArea>("plc_read_control_area");
-
-/** Write 0 to PC_ReadCount (D25008..D25009). */
-export const resetReadCount = () => invoke<void>("plc_reset_read_count");
 
 /** Live control area, emitted by the backend poller every poll interval. */
 export function onControlArea(cb: (c: ControlArea) => void): Promise<UnlistenFn> {

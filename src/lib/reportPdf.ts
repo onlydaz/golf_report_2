@@ -106,7 +106,7 @@ function pdfTable(sheet: ExcelJS.Worksheet): ContentTable {
 
 export async function buildReportPdf(filter: StickFilter, onProgress: (count: number) => void,
   options: ReportExportOptions & { branding: ReportBranding }) {
-  const result = await buildReportWorkbook(filter, onProgress, options, { measuredPointsOnly: true });
+  const result = await buildReportWorkbook(filter, onProgress, options);
   if (!result) return null;
   const content: Content[] = [];
   for (const sheet of result.book.worksheets.slice(0, 3)) {

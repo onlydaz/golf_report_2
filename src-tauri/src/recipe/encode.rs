@@ -12,12 +12,12 @@ pub fn encode(recipe: &Recipe) -> Result<[u16; WORD_COUNT], String> {
     if !recipe.summary.configured || recipe.summary.recipe_rev <= 0 {
         return Err("Công thức chưa được thiết lập và lưu hợp lệ.".into());
     }
-    let mut validated = SaveRecipe {
+    let validated = SaveRecipe {
         sku: recipe.summary.sku.clone(),
         recipe_rev: recipe.summary.recipe_rev,
         stations: recipe.stations.clone(),
     };
-    validated.validate_and_normalize()?;
+    validated.validate()?;
     let mut words = [0; WORD_COUNT]; // Reserved slots, disabled stations and missing values stay zero.
     words[0] = VERSION;
     words[1] = WORD_COUNT as u16;

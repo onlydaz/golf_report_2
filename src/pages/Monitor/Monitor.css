@@ -54,7 +54,6 @@
 
 .monitor-recent .ant-table-row { cursor: pointer; }
 .monitor-recent .ant-table-cell { font-variant-numeric: tabular-nums; }
-.control-panel { background: #fff; }
 .monitor-top .kicker { line-height: 1.4; overflow-wrap: anywhere; }
 .monitor-count > .ant-card-body > strong { overflow-wrap: anywhere; }
 .monitor-station-counts { flex-wrap: wrap; }

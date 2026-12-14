@@ -26,5 +26,5 @@ pub use error::PlcError;
 pub use handle::PlcHandle;
 #[cfg(test)]
 pub use poller::{run_poller, run_poller_with_shutdown};
-pub use poller::{write_pc_read_count, PollEvent};
+pub use poller::PollEvent;
 pub use poller::run_poller_with_alarm;

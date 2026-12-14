@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Alert, Button, Card, DatePicker, Empty, Select, Spin, Table, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { FileExcelOutlined, FilePdfOutlined, FileTextOutlined } from "@ant-design/icons";
+import { FileExcelOutlined, FilePdfOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
@@ -11,6 +11,7 @@ import { useOpenStick } from "../../lib/useOpenStick";
 import { ResultTag } from "../../components/Result";
 import { db, errorText, type PointSummary, type StickFilter, type StickRow } from "../../lib/db";
 import { PLC_LOAD_SOURCE, fmtDateTime, fmtInt, fmtGrams, fmtNum, fmtRate } from "../../lib/format";
+import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { useQuery } from "../../lib/useQuery";
 import { logFrontend } from "../../lib/logging";
 import { skuFilterOptions } from "../../lib/recipe";
@@ -57,32 +58,45 @@ export default function Reports() {
   const { dbStatus } = useLive();
   const [draft, setDraft] = useState<Draft>(defaults);
   const [filter, setFilter] = useState<StickFilter>(() => toFilter(defaults()));
-  const [revision, setRevision] = useState(0);
   const [page, setPage] = useState(1);
+  const [skuSearch, setSkuSearch] = useState("");
+  const debouncedSkuSearch = useDebouncedValue(skuSearch, 300);
   const openStick = useOpenStick();
   const [validation, setValidation] = useState("");
   const [exporting, setExporting] = useState<"xlsx" | "pdf" | null>(null);
   const exportInFlight = useRef(false);
   const [exportCount, setExportCount] = useState(0);
   const [messages, contextHolder] = message.useMessage();
-  const report = useQuery(dbStatus.connected, () => db.report(filter), [filter, revision], false, "report");
-  const list = useQuery(dbStatus.connected, () => db.list(filter, page, 10), [filter, page, revision], false);
-  const skus = useQuery(dbStatus.connected, () => db.skus({}), [revision]);
+  const report = useQuery(dbStatus.connected, () => db.report(filter), [filter], false, "report");
+  const list = useQuery(dbStatus.connected, () => db.list(filter, page, 10), [filter, page], false);
+  const skus = useQuery(dbStatus.connected, () => db.skus({}), []);
   const data = report.data;
   const s = data?.stats;
   const maxNg = Math.max(0, ...(data?.points ?? []).map((p) => p.ng));
   const topNg = maxNg ? data!.points.filter((p) => p.ng === maxNg).map((p) => `${p.station} · P${p.pointNo}`).join("\n") : "Không có NG";
-  const apply = () => {
-    if (!draft.from || !draft.to || draft.from.isAfter(draft.to, "day")) {
-      setValidation("Chọn đủ ngày và bảo đảm Từ ngày không sau Đến ngày."); return;
-    }
-    setValidation(""); setFilter(toFilter(draft)); setPage(1); setRevision((v) => v + 1);
+  const updateDraft = (patch: Partial<Draft>) => {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    const valid = next.from && next.to && !next.from.isAfter(next.to, "day");
+    setValidation(valid ? "" : "Chọn đủ ngày và bảo đảm Từ ngày không sau Đến ngày.");
+    const nextFilter = {
+      ...filter,
+      productCode: next.productCode, result: next.result,
+      buttResult: next.buttResult, tipResult: next.tipResult,
+      ...(valid ? toFilter(next) : {}),
+    };
+    if (JSON.stringify(nextFilter) === JSON.stringify(filter)) return;
+    setFilter(nextFilter);
+    setPage(1);
   };
   const reset = () => {
-    const d = defaults(); setDraft(d); setFilter(toFilter(d)); setPage(1); setValidation(""); setRevision((v) => v + 1);
+    setSkuSearch("");
+    setValidation("");
+    setPage(1);
+    updateDraft({ ...defaults(), productCode: undefined, result: undefined, buttResult: undefined, tipResult: undefined });
   };
   const exportFile = async (format: "xlsx" | "pdf") => {
-    if (exportInFlight.current || report.loading || !data) return;
+    if (exportInFlight.current || !dbStatus.connected || validation || report.loading || !data) return;
     exportInFlight.current = true;
     // Both formats use the applied filter and displayed summary captured at the same boundary.
     const exportFilter = { ...filter };
@@ -124,35 +138,35 @@ export default function Reports() {
   return <div className="reports-page">
     {contextHolder}
     <PageHeader pageKey="/reports" />
-    <Card className="section-card report-filters" title="Bộ lọc báo cáo">
-      <form onSubmit={(e) => { e.preventDefault(); apply(); }}>
+    <Card className="section-card report-filters">
+      <form onSubmit={(e) => e.preventDefault()}>
         <div className="report-filter-grid">
           <div className="filter-field report-presets"><span>Khoảng thời gian</span><div role="group" aria-label="Khoảng thời gian">
             {([["today", "Hôm nay"], ["week", "7 ngày"], ["custom", "Tùy chọn"]] as const).map(([preset, label]) =>
               <Button key={preset} type={draft.preset === preset ? "primary" : "default"} aria-pressed={draft.preset === preset}
-                onClick={() => setDraft((d) => ({ ...d, preset, ...(preset === "custom" ? {} : { from: dayjs().subtract(preset === "week" ? 6 : 0, "day").startOf("day"), to: dayjs().startOf("day") }) }))}>{label}</Button>)}
+                onClick={() => updateDraft({ preset, ...(preset === "custom" ? {} : { from: dayjs().subtract(preset === "week" ? 6 : 0, "day").startOf("day"), to: dayjs().startOf("day") }) })}>{label}</Button>)}
           </div></div>
-          <label className="filter-field"><span>Từ ngày</span><DatePicker value={draft.from} format="DD/MM/YYYY" placeholder="Chọn ngày" onChange={(from) => setDraft((d) => ({ ...d, from, preset: "custom" }))} /></label>
-          <label className="filter-field"><span>Đến ngày</span><DatePicker value={draft.to} format="DD/MM/YYYY" placeholder="Chọn ngày" onChange={(to) => setDraft((d) => ({ ...d, to, preset: "custom" }))} /></label>
-          <label className="filter-field"><span>SKU</span><Select showSearch allowClear placeholder="Tất cả SKU" value={draft.productCode} loading={skus.loading}
-            options={skuFilterOptions([], (skus.data ?? []).map(row => row.productCode))} onChange={(productCode) => setDraft((d) => ({ ...d, productCode }))} /></label>
+          <label className="filter-field"><span>Từ ngày</span><DatePicker value={draft.from} format="DD/MM/YYYY" placeholder="Chọn ngày" onChange={(from) => updateDraft({ from, preset: "custom" })} /></label>
+          <label className="filter-field"><span>Đến ngày</span><DatePicker value={draft.to} format="DD/MM/YYYY" placeholder="Chọn ngày" onChange={(to) => updateDraft({ to, preset: "custom" })} /></label>
+          <label className="filter-field"><span>SKU</span><Select showSearch allowClear onSearch={setSkuSearch} onOpenChange={() => setSkuSearch("")}
+            filterOption={(_, option) => String(option?.label ?? "").toLocaleLowerCase("vi").includes(debouncedSkuSearch.toLocaleLowerCase("vi"))} placeholder="Tất cả SKU" value={draft.productCode} loading={skus.loading}
+            options={skuFilterOptions((skus.data ?? []).map(row => row.productCode))} onChange={(productCode) => updateDraft({ productCode })} /></label>
         </div>
         <div className="report-filter-bottom">
           <div className="report-result-filters">
           <label className="filter-field"><span>Kết quả Overall</span><Select allowClear placeholder="Tất cả" value={draft.result}
-            options={[{ value: 1, label: "OK" }, { value: 2, label: "NG" }, { value: 0, label: "Chưa đo" }]} onChange={(result) => setDraft((d) => ({ ...d, result }))} /></label>
+            options={[{ value: 1, label: "OK" }, { value: 2, label: "NG" }, { value: 0, label: "Chưa đo" }]} onChange={(result) => updateDraft({ result })} /></label>
           {([['buttResult', 'Kết quả BUTT'], ['tipResult', 'Kết quả TIP']] as const).map(([field, label]) =>
             <label key={field} className="filter-field"><span>{label}</span><Select value={draft[field] ?? "all"}
               options={[{ value: "all", label: "Tất cả" }, { value: 1, label: "OK" }, { value: 2, label: "NG" }]}
-              onChange={(value) => setDraft((d) => ({ ...d, [field]: value === "all" ? undefined : Number(value) }))} /></label>)}
+              onChange={(value) => updateDraft({ [field]: value === "all" ? undefined : Number(value) })} /></label>)}
           </div>
         <div className="report-actions">
-          <Button type="primary" htmlType="submit" icon={<FileTextOutlined />} loading={report.loading} disabled={!dbStatus.connected || exporting !== null}>Tạo báo cáo</Button>
           <Button onClick={reset} disabled={exporting !== null}>Đặt lại</Button>
           <Button className="report-excel" icon={<FileExcelOutlined />} onClick={() => void exportFile("xlsx")} loading={exporting === "xlsx"}
-            disabled={!dbStatus.connected || report.loading || !s?.total || exporting !== null}>Xuất Excel</Button>
+            disabled={!dbStatus.connected || !!validation || report.loading || !s?.total || exporting !== null}>Xuất Excel</Button>
           <Button className="report-pdf" icon={<FilePdfOutlined />} onClick={() => void exportFile("pdf")} loading={exporting === "pdf"}
-            disabled={!dbStatus.connected || report.loading || !s?.total || exporting !== null}>Xuất PDF</Button>
+            disabled={!dbStatus.connected || !!validation || report.loading || !s?.total || exporting !== null}>Xuất PDF</Button>
           {exporting && <span role="status">Đang xuất {fmtInt(exportCount)} gậy…</span>}
         </div>
         </div>
@@ -169,7 +183,7 @@ export default function Reports() {
     <Spin spinning={report.loading}><section className="report-stats">
       {cards.map((c) => <Card key={c.label} className={`section-card report-stat report-stat-${c.tone}`}><span>{c.label}</span><strong>{c.value}</strong>{c.note && <small>{c.note}</small>}</Card>)}
     </section></Spin>
-    <QualityCharts key={`${JSON.stringify(filter)}-${revision}`} report={data} loading={report.loading} filter={filter} />
+    <QualityCharts key={JSON.stringify(filter)} report={data} loading={report.loading} filter={filter} />
     <Histogram report={data} loading={report.loading} />
     <Card className="section-card" title="Tổng hợp theo điểm đo">
       <Table<PointSummary> className="report-point-table" size="small" rowKey={(p) => `${p.station}-${p.pointNo}`} columns={pointColumns}

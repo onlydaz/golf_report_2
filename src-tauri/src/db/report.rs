@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::{FromRow, PgPool, Postgres, QueryBuilder};
 
-use super::query::{JOIN_STATIONS, StickFilter, StickRow, StickStats, push_filter, POINTS_CTE};
+use super::query::{JOIN_STATIONS, STICK_STATS_SELECT, StickFilter, StickRow, StickStats, push_filter, POINTS_CTE};
 use crate::config::StationSettings;
 
 fn point_query(sql: &'static str) -> QueryBuilder<Postgres> {
@@ -91,12 +91,7 @@ pub async fn summary(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let mut qb = QueryBuilder::new(
-        "SELECT count(*) AS total, count(*) FILTER (WHERE s.overall_result = 1) AS ok, \
-         count(*) FILTER (WHERE s.overall_result = 2) AS ng, \
-         count(*) FILTER (WHERE b.result = 1) AS butt_ok, count(*) FILTER (WHERE b.result = 2) AS butt_ng, \
-         count(*) FILTER (WHERE t.result = 1) AS tip_ok, count(*) FILTER (WHERE t.result = 2) AS tip_ng",
-    );
+    let mut qb = QueryBuilder::new(STICK_STATS_SELECT);
     qb.push(JOIN_STATIONS);
     push_filter(&mut qb, f);
     let stats = qb.build_query_as().fetch_one(&mut *tx).await?;

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 export interface ProductionSelection { customer: string; sku: string }
-export type ProductionMode = { kind: "existing_plc" } | { kind: "recipe"; revision: number | null };
+type ProductionMode = { kind: "existing_plc" } | { kind: "recipe"; revision: number | null };
 export interface ProductionSnapshot {
   selection: ProductionSelection | null; error: string | null; revision: number;
   mode: ProductionMode;

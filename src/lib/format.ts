@@ -25,9 +25,6 @@ export function fmtNum(v: number | null | undefined, digits = 2): string {
 /** Integer with thousands separator ("9.012"). */
 export const fmtInt = (v: number | null | undefined) => (v == null ? "—" : v.toLocaleString("vi-VN"));
 
-/** Load in kg from grams as stored by the PLC. */
-export const fmtKg = (g: number | null | undefined) => fmtNum(g == null ? null : g / 1000, 2);
-
 /** Display PLC grams as a rounded integer, retaining the original value. */
 export function fmtGrams(g: number | null | undefined): string {
   if (g == null || !Number.isFinite(g)) return "—";

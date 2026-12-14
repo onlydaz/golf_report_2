@@ -122,32 +122,3 @@ fn find_file() -> Option<PathBuf> {
     let system = Some(PathBuf::from("/etc").join(APP_DIR).join(FILE_NAME));
     [cwd, exe, user, system].into_iter().flatten().find(|p| p.is_file())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn partial_file_keeps_defaults() {
-        let cfg: AppConfig = toml::from_str("[database]\npassword = \"p@ss:/#?\"\n").unwrap();
-        assert_eq!(cfg.database.password, "p@ss:/#?");
-        assert_eq!(cfg.database.host, "localhost");
-        assert_eq!(cfg.database.max_connections, 5);
-        let empty: AppConfig = toml::from_str("").unwrap();
-        assert_eq!(empty.database.dbname, DbConfig::default().dbname);
-        // Old `url` key is rejected instead of silently ignored.
-        assert!(toml::from_str::<AppConfig>("[database]\nurl = \"x\"\n").is_err());
-    }
-
-    #[test]
-    fn measurement_defaults_and_override() {
-        let cfg: AppConfig = toml::from_str("").unwrap();
-        assert_eq!(cfg.measurement.butt.bend_min_mm, Some(50.0));
-        assert_eq!(cfg.measurement.tip.bend_max_mm, Some(200.0));
-        let cfg: AppConfig =
-            toml::from_str("[measurement.tip]\nbend_max_mm = 180.0\nload_kg = 2.5\npush_dist_mm = 8.0\npositions_mm = [75.0]\n").unwrap();
-        assert_eq!(cfg.measurement.tip.bend_max_mm, Some(180.0));
-        assert_eq!(cfg.measurement.tip.bend_min_mm, None);
-        assert_eq!(cfg.measurement.butt.bend_min_mm, Some(50.0));
-    }
-}

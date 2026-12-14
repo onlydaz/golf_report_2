@@ -9,10 +9,6 @@ use crate::plc::{PlcHandle, PlcStatus};
 use crate::production::{Mode, Production, Snapshot};
 use tauri::{Emitter, State};
 
-#[cfg(test)]
-#[path = "commands_tests.rs"]
-mod tests;
-
 #[tauri::command]
 pub async fn recipe_list(
     auth: State<'_, crate::auth::Auth>,

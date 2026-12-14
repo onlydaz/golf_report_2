@@ -26,7 +26,7 @@ function count(v: number | undefined, loading: boolean) {
   return v === undefined && loading ? <Spin size="small" /> : fmtInt(v ?? 0);
 }
 
-export function ProductionSkuCard() {
+function ProductionSkuCard() {
   const { snapshot } = useProduction();
   const { applying, setApplying } = useLiveRecipe();
   const { dbStatus, plcStatus, catalog } = useLive();
@@ -166,7 +166,7 @@ function SaveTag({ save }: { save: SaveState }) {
   return <Tag color="orange">Đang lưu…</Tag>;
 }
 
-/** Last stick: the live record of this run, else the newest saved one. */
+/** Latest live or saved stick matching the current production session and SKU. */
 function CurrentStick({
   current,
   loading,

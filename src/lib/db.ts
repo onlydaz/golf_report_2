@@ -20,7 +20,7 @@ export interface Saved {
 }
 
 /** A record could not be saved (`db://error`). */
-export interface DbError {
+interface DbError {
   productionSession: string | null;
   recordSeq: number | null;
   message: string;
@@ -79,7 +79,7 @@ export interface SkuSummary {
   tipNg: number;
 }
 
-export interface StickDetail {
+interface StickDetail {
   plcProductCode: string;
   id: number;
   receivedAt: string;
@@ -120,11 +120,11 @@ export interface ReportSummary {
   generatedAt: string;
 }
 
-export interface ExportPoint {
+interface ExportPoint {
   stickId: number; productCode: string; stickNo: number; station: string; pointNo: number;
   positionMm: number | null; result: number; attemptCount: number; decideAttempt: number; skipped?: boolean;
 }
-export interface ExportAttempt {
+interface ExportAttempt {
   stickId: number; productCode: string; stickNo: number; station: string; pointNo: number;
   /** pushDistMm is raw actual load in g for the current PLC; legacy name, no scaling. */
   attemptNo: number; pushDistMm: number | null; bendMm: number | null;

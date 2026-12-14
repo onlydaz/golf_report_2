@@ -9,7 +9,6 @@ import { navigationFor } from "../lib/navigation";
 import { errorText } from "../lib/db";
 import ChangePasswordModal from "../components/ChangePasswordModal";
 import SystemLogDrawer, { OpenSystemLogs } from "../components/SystemLogDrawer";
-import AlarmDrawer, { OpenAlarms } from "../components/AlarmDrawer";
 import Login from "../pages/Login/Login";
 import type { MeasurementNavigation } from "../lib/useOpenStick";
 import logo from "../assets/logo-new-ocean.png";
@@ -37,7 +36,6 @@ export default function MainLayout() {
   const { user, role, notice, error, logout } = useAuth();
   const [loggingIn, setLoggingIn] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
-  const [alarmsOpen, setAlarmsOpen] = useState(false);
   const { applying } = useLiveRecipe();
   const [changingPassword, setChangingPassword] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -61,7 +59,6 @@ export default function MainLayout() {
     : pathname;
   return (
     <OpenSystemLogs.Provider value={() => setLogsOpen(true)}>
-    <OpenAlarms.Provider value={() => setAlarmsOpen(true)}>
     <Layout className="app-layout">
       {holder}
       <Layout.Sider width={220} className="main-sider">
@@ -109,9 +106,7 @@ export default function MainLayout() {
       {changingPassword && user && <ChangePasswordModal key={user.id} onClose={() => setChangingPassword(false)} />}
       {loggingIn && <Login onClose={() => setLoggingIn(false)} />}
       <SystemLogDrawer open={logsOpen} onClose={() => setLogsOpen(false)} />
-      <AlarmDrawer open={alarmsOpen} onClose={() => setAlarmsOpen(false)} />
     </Layout>
-    </OpenAlarms.Provider>
     </OpenSystemLogs.Provider>
   );
 }

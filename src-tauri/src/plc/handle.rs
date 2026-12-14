@@ -3,7 +3,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use super::actor::{PlcOp, PlcRequest, PlcValue};
 use super::{PlcError, PlcStatus};
 
-/// Max registers in one Modbus read request (FC03/FC04).
+/// Max registers in one Modbus holding-register read request (FC03).
 /// The Modbus spec allows 125, but the Delta AS200 answers
 /// "Server device failure" (exception 4) above 100.
 pub const MAX_READ_REGISTERS: u16 = 100;
@@ -55,14 +55,13 @@ impl PlcHandle {
 
     /// Read `count` registers, split into requests of at most [`MAX_READ_REGISTERS`].
     /// Chunks are sent one after another; the first failure aborts the read.
-    async fn words_chunked(
+    pub async fn read_holding_registers(
         &self,
         addr: u16,
         count: u16,
-        op: fn(u16, u16) -> PlcOp,
     ) -> Result<Vec<u16>, PlcError> {
         if count <= MAX_READ_REGISTERS {
-            return self.words(op(addr, count)).await;
+            return self.words(PlcOp::ReadHoldingRegisters { addr, count }).await;
         }
         if addr as u32 + count as u32 > 1 << 16 {
             return Err(tokio_modbus::ExceptionCode::IllegalDataAddress.into());
@@ -71,7 +70,7 @@ impl PlcHandle {
         let mut done = 0;
         while done < count {
             let n = (count - done).min(MAX_READ_REGISTERS);
-            out.extend(self.words(op(addr + done, n)).await?);
+            out.extend(self.words(PlcOp::ReadHoldingRegisters { addr: addr + done, count: n }).await?);
             done += n;
         }
         Ok(out)
@@ -83,22 +82,6 @@ impl PlcHandle {
 
     pub async fn read_coils(&self, addr: u16, count: u16) -> Result<Vec<bool>, PlcError> {
         self.bits(PlcOp::ReadCoils { addr, count }).await
-    }
-
-    pub async fn read_discrete_inputs(&self, addr: u16, count: u16) -> Result<Vec<bool>, PlcError> {
-        self.bits(PlcOp::ReadDiscreteInputs { addr, count }).await
-    }
-
-    /// Reads longer than [`MAX_READ_REGISTERS`] are split into several requests.
-    pub async fn read_holding_registers(&self, addr: u16, count: u16) -> Result<Vec<u16>, PlcError> {
-        self.words_chunked(addr, count, |addr, count| PlcOp::ReadHoldingRegisters { addr, count })
-            .await
-    }
-
-    /// Reads longer than [`MAX_READ_REGISTERS`] are split into several requests.
-    pub async fn read_input_registers(&self, addr: u16, count: u16) -> Result<Vec<u16>, PlcError> {
-        self.words_chunked(addr, count, |addr, count| PlcOp::ReadInputRegisters { addr, count })
-            .await
     }
 
     pub async fn write_single_register(&self, addr: u16, value: u16) -> Result<(), PlcError> {
