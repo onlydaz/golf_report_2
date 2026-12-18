@@ -19,8 +19,7 @@ export default function GlobalAlarmBanner() {
         {alarmStationName(station)}: <strong>{activeRows.filter(row => row.station === station).length}</strong>
       </span>)}</div>
       {!fresh && <div className="alarm-observation-warning">
-        {snapshot ? alarmQualityLabel[snapshot.quality] : "Chưa có dữ liệu"} · Chưa xác nhận được trạng thái hiện tại.
-        {snapshot?.reason && <span>{snapshot.reason}</span>}
+        {snapshot ? alarmQualityLabel[snapshot.quality] : "Chưa có dữ liệu"} · Chưa xác nhận được trạng thái hiện tại. Kiểm tra PLC và Nhật ký hệ thống.
       </div>}
     </div>
     {!onAlarmPage && <Button className="global-alarm-action"

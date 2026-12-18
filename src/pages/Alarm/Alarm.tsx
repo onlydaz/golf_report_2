@@ -39,7 +39,7 @@ export default function Alarm() {
     return {
       label: stationId === undefined ? "Tổng cảnh báo" : alarmStationName(stationId),
       value: known ? active : "—",
-      note: !known ? "Chưa có dữ liệu" : !updated ? "Chưa cập nhật · số lỗi cuối đã biết" : active ? "Đang cảnh báo" : "Không có cảnh báo",
+      note: !known ? "Chưa có dữ liệu" : !updated ? "Chưa cập nhật · giữ trạng thái gần nhất" : active ? "Đang cảnh báo" : "Không có cảnh báo",
       tone: active ? "alarm-metric-active" : updated ? "alarm-metric-ok" : "alarm-metric-unverified",
     };
   });
@@ -51,7 +51,7 @@ export default function Alarm() {
         <Select<AlarmStation> className="alarm-station-filter" aria-label="Lọc trạm" placeholder="Tất cả trạm" allowClear value={station}
           options={alarmStations.map(value => ({ value, label: alarmStationName(value) }))}
           onChange={value => { setStation(value); setPage(1); }} />
-        <Input.Search aria-label="Tìm cảnh báo" placeholder="Tên cảnh báo, M hoặc State..." allowClear value={search}
+        <Input.Search aria-label="Tìm cảnh báo" placeholder="Tên cảnh báo, địa chỉ M hoặc mã trạng thái…" allowClear value={search}
           onChange={e => { setSearch(e.target.value); setPage(1); }} />
       </div>
       <AlarmTable snapshot={snapshot} rows={rows} page={Math.min(page, Math.max(1, Math.ceil(rows.length / ALARM_PAGE_SIZE)))} onPageChange={setPage} />
@@ -64,8 +64,8 @@ export default function Alarm() {
   ];
   return <div className="alarm-page">
     <PageHeader pageKey="/alarms" />
-    {error && <Alert type="error" showIcon title={error} action={<Button onClick={() => void refresh()}>Thử lại</Button>} />}
-    <AlarmNotice snapshot={snapshot} />
+    {error ? <Alert type="error" showIcon title="Không cập nhật được trạng thái cảnh báo"
+      action={<Button onClick={() => void refresh()}>Cập nhật lại</Button>} /> : <AlarmNotice snapshot={snapshot} />}
     <div className="alarm-overview">{metrics.map(metric => <Card key={metric.label} className={`section-card alarm-metric ${metric.tone}`}>
       <div className="kicker">{metric.label}</div>
       <strong className="alarm-metric-number">{metric.value}</strong>

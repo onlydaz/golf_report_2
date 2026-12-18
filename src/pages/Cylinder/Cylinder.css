@@ -1,0 +1,8 @@
+.cylinder-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.cylinder-page .ant-input-number { width: 100%; }
+.cylinder-page .section-card > .ant-card-body { padding: 16px; }
+.cylinder-description { margin: 0 0 10px; color: var(--c-navy-600); }
+.cylinder-config-table .ant-table-cell { padding: 7px 12px !important; }
+.cylinder-config-table .ant-table-thead > tr > th { font-weight: 600; }
+.cylinder-code { display: inline-block; margin-left: 6px; color: var(--c-navy-500); font-size: 12px; }
+.cylinder-note { color: var(--c-navy-500); margin: 8px 0 16px; }

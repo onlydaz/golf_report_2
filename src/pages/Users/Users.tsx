@@ -26,7 +26,7 @@ function UserEditor({ edit, onClose, onSaved }: { edit: Edit; onClose: () => voi
     finally { setBusy(false); }
   };
   return <Modal open title={edit.kind === "create" ? "Thêm nhân viên" : edit.kind === "edit" ? "Chỉnh sửa tên nhân viên" : "Đặt lại mật khẩu"}
-    okText="Lưu" cancelText="Hủy" confirmLoading={busy} cancelButtonProps={{ disabled: busy }}
+    okText={edit.kind === "create" ? "Thêm nhân viên" : edit.kind === "edit" ? "Lưu thay đổi" : "Đặt lại mật khẩu"} cancelText="Hủy" confirmLoading={busy} cancelButtonProps={{ disabled: busy }}
     closable={!busy} maskClosable={false} keyboard={!busy} onCancel={onClose} onOk={() => form.submit()}>
     {edit.kind !== "create" && <p>Tài khoản: <strong>{edit.user.username}</strong></p>}
     {error && <Alert type="error" showIcon title={error} className="auth-error" />}
@@ -54,7 +54,7 @@ export default function Users() {
   const { data, error, loading } = useQuery(true, usersApi.list, [version]);
   const toggle = async (user: User) => {
     setChanging(user.id);
-    try { await usersApi.setActive(user.id, !user.isActive); setVersion(v => v + 1); messages.success("Đã cập nhật trạng thái tài khoản."); }
+    try { await usersApi.setActive(user.id, !user.isActive); setVersion(v => v + 1); messages.success(user.isActive ? "Đã khóa tài khoản." : "Đã mở khóa tài khoản."); }
     catch (e) { messages.error(errorText(e)); }
     finally { setChanging(undefined); }
   };
@@ -90,7 +90,7 @@ export default function Users() {
       ]} />
     </Card>
     {edit && <UserEditor edit={edit} onClose={() => setEdit(undefined)} onSaved={() => {
-      setEdit(undefined); setVersion(v => v + 1); messages.success("Đã lưu tài khoản.");
+      setEdit(undefined); setVersion(v => v + 1); messages.success(edit.kind === "create" ? "Đã thêm nhân viên." : edit.kind === "edit" ? "Đã cập nhật thông tin nhân viên." : "Đã đặt lại mật khẩu.");
     }} />}
   </div>;
 }

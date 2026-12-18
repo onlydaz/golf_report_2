@@ -101,5 +101,5 @@ pub const DEFINITIONS: &[Definition] = &[
 ];
 
 pub fn station_name(station: u8) -> &'static str {
-    match station { 2 => "Trạm BUTT", 3 => "Trạm TIP", 5 => "Trạm tay gắp", _ => unreachable!() }
+    match station { 2 => "Trạm TIP", 3 => "Trạm BUTT", 5 => "Trạm tay gắp", _ => unreachable!() }
 }

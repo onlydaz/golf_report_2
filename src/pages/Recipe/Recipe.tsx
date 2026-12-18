@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Card, Empty, InputNumber, Modal, Popconfirm, Select, Space, Spin, Table, Tabs, Tag, message } from "antd";
+import { Alert, Button, Card, Empty, InputNumber, Modal, Select, Space, Spin, Table, Tabs, Tag, message } from "antd";
 import { CopyOutlined, SettingOutlined } from "@ant-design/icons";
 import { useBlocker } from "react-router";
 import { isTauri } from "@tauri-apps/api/core";
@@ -10,63 +10,47 @@ import { useLive, useLiveRecipe, useProduction } from "../../app/LiveProvider";
 import { useAuth } from "../../app/AuthProvider";
 import { errorText } from "../../lib/db";
 import { logLoadFailure } from "../../lib/logging";
-import { customerOptions, recipeApi, recipeErrors, recipeApplyBlockReason } from "../../lib/recipe";
+import { recipeApi, recipeErrors, recipeApplyBlockReason, recipeCommonValid, recipePositionLabel } from "../../lib/recipe";
 import { productionStatus } from "../../lib/production";
-import type { Recipe as RecipeData, RecipePoint, RecipeStation, StationName, RecipeTransferReport } from "../../lib/recipe";
+import type { Recipe as RecipeData, RecipePoint, RecipeStation, StationName } from "../../lib/recipe";
 import { CatalogModal, CopyRecipeModal } from "./RecipeModals";
 import "./Recipe.css";
+
+const selectionStorageKey = "recipe-page-selection";
+type RecipePageSelection = { customer?: string; sku?: string; tab: StationName };
+function readRecipePageSelection(): RecipePageSelection {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(selectionStorageKey) ?? "null") as Partial<RecipePageSelection> | null;
+    return { customer: value?.customer, sku: value?.sku, tab: value?.tab === "tip" ? "tip" : "butt" };
+  } catch { return { tab: "butt" }; }
+}
 
 const pointFields: { key: keyof RecipePoint; title: string }[] = [
   { key: "posLinear", title: "Vị trí tịnh tiến (mm)" },
   { key: "posPressFixed", title: "Vị trí đè cố định (mm)" },
   { key: "posForce", title: "Vị trí đo lực (mm)" },
-  { key: "load", title: "Lực đè cài đặt (g)" },
-  { key: "bend", title: "Độ cong tham chiếu (mm)" },
+  { key: "bendMin", title: "Độ cong Min (mm)" },
+  { key: "bendMax", title: "Độ cong Max (mm)" },
 ];
-const commonFields: { key: "numPoints" | "maxRot" | "settleTime" | "loadTol" | "bendTol"; title: string; max?: number; min: number; integer?: boolean }[] = [
-  { key: "numPoints", title: "Số điểm đo", min: 1, max: 10, integer: true },
-  { key: "maxRot", title: "Số lần xoay tối đa", min: 0, max: 3, integer: true },
-  { key: "settleTime", title: "Thời gian ổn định (×100 ms)", min: 0, max: 32767, integer: true },
-  { key: "loadTol", title: "Dung sai lực đè (g)", min: 0 },
-  { key: "bendTol", title: "Dung sai độ cong (mm)", min: 0 },
-];
-
 function StationEditor({ name, station, disabled, onChange }: {
-  name: StationName; station: RecipeStation; disabled: boolean;
-  onChange: (station: RecipeStation) => void;
+  name: StationName; station: RecipeStation; disabled: boolean; onChange: (station: RecipeStation) => void;
 }) {
-  const active = station.enabled === 1;
-  const update = (patch: Partial<RecipeStation>) => onChange({ ...station, ...patch });
+  const label = name === "butt" ? "TIP" : "BUTT";
   return <div className="recipe-station">
-    <div className="recipe-settings">
-      <label className="filter-field"><span>Sử dụng trạm</span>
-        <Select aria-label={`${name.toUpperCase()} · Sử dụng trạm`} value={station.enabled}
-          placeholder="Chọn sử dụng hoặc bỏ qua" disabled={disabled} onChange={enabled => update({ enabled })}
-          options={[{ value: 1, label: "Sử dụng" }, { value: 0, label: "Bỏ qua trạm" }]} />
-      </label>
-      {commonFields.map(field => <label className="filter-field" key={field.key}><span>{field.title}</span>
-        <InputNumber aria-label={`${name.toUpperCase()} · ${field.title}`} value={station[field.key]}
-          placeholder={field.key === "numPoints" ? "1 – 10" : field.key === "maxRot" ? "0 – 3" : "≥ 0"}
-          disabled={disabled || !active} min={field.min} max={field.max}
-          step={field.integer ? 1 : 0.1}
-          onChange={value => update({ [field.key]: value })} />
-      </label>)}
-    </div>
-    <Table className="recipe-points" size="small" pagination={false} scroll={{ x: 960 }}
-      dataSource={station.points.map((point, index) => ({ ...point, index }))} rowKey="index"
-      rowClassName={() => !active ? "recipe-point-unused" : ""}
-      columns={[
-        { title: "Điểm đo", key: "point", align: "center", width: 90, render: (_, row) => <span title={`Index ${row.index}`}>P{row.index}</span> },
+    <label className="filter-field recipe-load-field"><span>Cài đặt lực ép trạm {label} (g)</span>
+      <InputNumber value={station.load} disabled={disabled} onChange={load => onChange({ ...station, load })} />
+    </label>
+    <Table className="recipe-points" size="small" pagination={false} scroll={{ x: 960 }} rowKey="index"
+      dataSource={station.points.map((point, index) => ({ ...point, index }))} columns={[
+        { title: "Vị trí", key: "point", width: 200, render: (_, row) => recipePositionLabel(name, row.index) },
         ...pointFields.map(field => ({ title: field.title, key: field.key, align: "center" as const,
           render: (_: unknown, row: RecipePoint & { index: number }) => <InputNumber
-            aria-label={`${name.toUpperCase()} · P${row.index} · ${field.title}`}
-            value={row[field.key]} placeholder="—" step={0.1}
-            disabled={disabled || !active}
-            onChange={value => update({ points: station.points.map((point, index) =>
-              index === row.index ? { ...point, [field.key]: value } : point) })} />,
+            aria-label={`${label} · ${recipePositionLabel(name, row.index)} · ${field.title}`}
+            value={row[field.key]} placeholder="Chưa nhập" step={0.1} disabled={disabled}
+            onChange={value => onChange({ ...station, points: station.points.map((point, i) =>
+              i === row.index ? { ...point, [field.key]: value } : point) })} />,
         })),
       ]} />
-    <p className="recipe-help">BUTT đo cố định 4 điểm, TIP đo cố định 1 điểm, không phụ thuộc Số điểm đo. Các hàng P0–P9 là index cấu hình PLC; index 0 tương ứng kết quả P1.</p>
   </div>;
 }
 
@@ -74,35 +58,36 @@ export default function Recipe() {
   const { role } = useAuth();
   const canEdit = role === "LEADER" || role === "ADMIN";
   const canManageCatalog = role === "ADMIN";
-  const { dbStatus, plcStatus, catalog } = useLive();
+  const { dbStatus, plcStatus, catalog, customers } = useLive();
   const production = useProduction();
   const [messages, messageHolder] = message.useMessage();
   const [modal, modalHolder] = Modal.useModal();
   const failureModal = useRecipeFailureModal();
   const list = catalog.data ?? [];
-  const [customer, setCustomer] = useState<string>();
+  const [initialSelection] = useState(readRecipePageSelection);
+  const [customer, setCustomer] = useState<string | undefined>(initialSelection.customer);
   const [copyOpen, setCopyOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [copying, setCopying] = useState(false);
-  const [sku, setSku] = useState<string>();
+  const [sku, setSku] = useState<string | undefined>(initialSelection.sku);
+  const [activeTab, setActiveTab] = useState<StationName>(initialSelection.tab);
   const [saved, setSaved] = useState<RecipeData>();
   const [draft, setDraft] = useState<RecipeData>();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const { applying, setApplying, setDraftDirty } = useLiveRecipe();
   const transferInFlight = useRef(false);
-  const [transferNotice, setTransferNotice] = useState<RecipeTransferReport>();
   const [loadError, setLoadError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [showValidation, setShowValidation] = useState(false);
-  const dirty = !!draft && JSON.stringify(draft.stations) !== JSON.stringify(saved?.stations);
+  const dirty = !!draft && JSON.stringify([draft.clubType, draft.clubLengthMm, draft.stations]) !== JSON.stringify([saved?.clubType, saved?.clubLengthMm, saved?.stations]);
   const busy = loading || saving || applying || copying;
   const writing = saving || applying;
   const plcConnected = plcStatus?.state === "connected";
   const confirmed = productionStatus(production.snapshot, plcConnected).confirmed;
   const appliedMode = production.snapshot?.mode;
   const applyBlocked = recipeApplyBlockReason(saved, dirty, dbStatus.connected, plcConnected, busy)
-    ?? (loadError ? "Không tải được công thức. Hãy tải lại." : null);
+    ?? (loadError ? "Không tải được quy cách. Hãy tải lại." : null);
   const errors = draft ? recipeErrors(draft) : [];
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
     (dirty || writing) && currentLocation.pathname !== nextLocation.pathname);
@@ -129,12 +114,11 @@ export default function Recipe() {
   const runTransfer = async () => {
     if (!canEdit || transferInFlight.current || busy || applyBlocked || !saved) return;
     transferInFlight.current = true;
-    setApplying(true); setTransferNotice(undefined);
+    setApplying(true);
     try {
       const report = await recipeApi.apply(saved.sku, saved.recipeRev);
       if (report.outcome === "success") {
-        setTransferNotice(report);
-        messages.success(report.message);
+        messages.success(`Đã nạp quy cách ${saved.sku} · phiên bản ${saved.recipeRev}.`);
       } else failureModal.show(saved.sku, report);
     } catch (error) {
       failureModal.show(saved.sku, error);
@@ -144,12 +128,27 @@ export default function Recipe() {
   };
 
   useEffect(() => {
-    if (!customer && list.length) setCustomer(list[0].customer);
-  }, [customer, list]);
+    if (!customers.data || dirty || busy || (customer && customers.data.includes(customer))) return;
+    setCustomer(customers.data[0]);
+    if (customer) setSku(undefined);
+  }, [customer, customers.data, dirty, busy]);
+
+  useEffect(() => {
+    if (!catalog.data || !customers.data || dirty || busy) return;
+    if (sku && !catalog.data.some(row => row.customer === customer && row.sku === sku)) setSku(undefined);
+  }, [catalog.data, customers.data, customer, sku, dirty, busy]);
+
+  useEffect(() => {
+    if (!customers.data || !catalog.data) return;
+    try { sessionStorage.setItem(selectionStorageKey, JSON.stringify({ customer, sku, tab: activeTab })); }
+    catch { /* Session storage may be unavailable in restricted webviews. */ }
+  }, [activeTab, catalog.data, customer, customers.data, sku]);
 
   useEffect(() => {
     // Reconnection must not replace an editor's draft.
-    if (!sku || !dbStatus.connected || currentDraft.current?.sku === sku) {
+    if (!sku || !dbStatus.connected || !customers.data || !catalog.data
+      || !catalog.data.some(row => row.customer === customer && row.sku === sku)
+      || currentDraft.current?.sku === sku) {
       setLoading(false);
       return;
     }
@@ -164,13 +163,13 @@ export default function Recipe() {
     }).catch(e => { if (active) { logLoadFailure("recipe", e); setLoadError(errorText(e)); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [sku, dbStatus.connected]);
+  }, [sku, customer, catalog.data, customers.data, dbStatus.connected]);
 
   const discardThen = async (action: () => void) => {
     if (busy) return;
-    if (dirty && !await modal.confirm({ title: "Công thức có thay đổi chưa lưu",
+    if (dirty && !await modal.confirm({ title: "Quy cách có thay đổi chưa lưu",
       content: "Bạn có muốn bỏ các thay đổi để tiếp tục?", okText: "Bỏ thay đổi", cancelText: "Tiếp tục sửa" })) return;
-    setDraft(undefined); setSaved(undefined); setLoadError(""); setSaveError(""); setShowValidation(false); setTransferNotice(undefined);
+    setDraft(undefined); setSaved(undefined); setLoadError(""); setSaveError(""); setShowValidation(false);
     action();
   };
 
@@ -182,33 +181,30 @@ export default function Recipe() {
     try {
       const result = await recipeApi.save(draft);
       setDraft(result); setSaved(result); setShowValidation(false);
-      messages.success(`Đã lưu công thức ${result.sku} · phiên bản ${result.recipeRev}.`);
+      messages.success(`Đã lưu quy cách ${result.sku} · phiên bản ${result.recipeRev}.`);
     } catch (e) {
-      setSaveError(errorText(e)); messages.error("Không lưu được công thức. Dữ liệu đang sửa được giữ lại.");
+      setSaveError(errorText(e)); messages.error("Không lưu được quy cách. Dữ liệu đang sửa được giữ lại.");
     } finally { setSaving(false); }
   };
 
-  const stationTabs = canEdit && draft && <Tabs items={(["butt", "tip"] as const).map(name => ({ key: name, label: `Trạm ${name.toUpperCase()}`,
-    children: <StationEditor name={name} station={draft.stations[name]} disabled={!canEdit || busy || !!loadError}
+  const stationTabs = canEdit && draft && <Tabs activeKey={activeTab} onChange={key => setActiveTab(key as StationName)} items={(["butt", "tip"] as const).map(name => ({ key: name, label: `Trạm ${name === "butt" ? "TIP" : "BUTT"}`,
+    children: <StationEditor name={name} station={draft.stations[name]} disabled={!canEdit || busy || !!loadError || !recipeCommonValid(draft)}
       onChange={station => { if (canEdit) setDraft(current => current && ({ ...current, stations: { ...current.stations, [name]: station } })); }} />,
   }))} />;
-  const applyButton = canEdit && <Popconfirm title={`Nạp ${saved?.sku ?? ""} · phiên bản ${saved?.recipeRev ?? ""}?`}
-    description="Dừng máy trước khi nạp. Hệ thống ghi toàn bộ Recipe đã lưu và xác nhận SKU sau khi hoàn tất."
-    okText="Xác nhận" cancelText="Hủy" disabled={!!applyBlocked} onConfirm={() => runTransfer()}>
-    <Button type="primary" loading={applying} disabled={!!applyBlocked} title={applyBlocked ?? undefined}>Nạp xuống PLC</Button>
-  </Popconfirm>;
+  const applyButton = canEdit && <Button type="primary" loading={applying} disabled={!!applyBlocked}
+    title={applyBlocked ?? undefined} onClick={() => runTransfer()}>Nạp xuống máy</Button>;
 
   return <div className="recipe-page">
     {messageHolder}{modalHolder}{failureModal.holder}
     <PageHeader pageKey="/recipe" />
     <Card className="section-card" title="Chọn mã hàng" extra={canEdit && <Space wrap>
       {draft && saved && !loadError && <Button icon={<CopyOutlined />} disabled={busy || !dbStatus.connected}
-        onClick={() => setCopyOpen(true)}>Sao chép công thức</Button>}
+        onClick={() => setCopyOpen(true)}>Sao chép quy cách</Button>}
       {canManageCatalog && <Button icon={<SettingOutlined />} disabled={busy || !dbStatus.connected} onClick={() => setCatalogOpen(true)}>Quản lý mã hàng</Button>}
     </Space>}>
       <div className="recipe-selection">
         <label className="filter-field"><span>Khách hàng</span>
-          <Select aria-label="Khách hàng" value={customer} placeholder="Chọn khách hàng" disabled={busy} options={customerOptions(list)}
+          <Select aria-label="Khách hàng" value={customer} placeholder="Chọn khách hàng" disabled={busy} options={(customers.data ?? []).map(value => ({ value, label: value }))}
             onChange={value => { if (value !== customer) void discardThen(() => {
               setCustomer(value); setSku(undefined);
             }); }} />
@@ -220,7 +216,7 @@ export default function Recipe() {
         </label>
         {canEdit && saved && <div className="recipe-summary">
           <Space wrap>
-            <Tag color={saved.configured ? "green" : "gold"}>{saved.configured ? "Đã lưu công thức" : "Chưa thiết lập"}</Tag>
+            <Tag color={saved.configured ? "green" : "gold"}>{saved.configured ? "Đã lưu quy cách" : "Chưa thiết lập"}</Tag>
             {saved.configured && <Tag>Phiên bản: {saved.recipeRev}</Tag>}
             {dirty && <Tag color="orange">Có thay đổi chưa lưu</Tag>}</Space>
         </div>}
@@ -230,41 +226,46 @@ export default function Recipe() {
         <ProductionConfirmation />
       </div>
     </Card>
+    {customers.error && <Alert type="error" showIcon title="Không tải được danh mục khách hàng" description={customers.error} />}
     {catalog.error && <Alert type="error" showIcon title="Không tải được danh mục mã hàng" description={catalog.error} />}
-    {loadError && <Alert type="error" showIcon title="Không tải được công thức" description={loadError} />}
-    {saveError && <Alert type="error" showIcon title="Lưu công thức thất bại" description={saveError} />}
-    <Card className="section-card" title="Công thức sản xuất trong phiên ứng dụng">
+    {loadError && <Alert type="error" showIcon title="Không tải được quy cách" description={loadError} />}
+    {saveError && <Alert type="error" showIcon title="Lưu quy cách thất bại" description={saveError} />}
+    <Card className="section-card" title="Quy cách sản xuất trong phiên ứng dụng">
       <div className="recipe-plc-summary">
         <div><span>SKU đã xác nhận</span><strong>{confirmed ? production.snapshot?.selection?.sku : "—"}</strong></div>
         <div><span>Phiên bản đã nạp</span><strong>{confirmed && appliedMode?.kind === "recipe" ? appliedMode.revision ?? "—" : "—"}</strong></div>
-        <div><span>Trạng thái nạp công thức</span><strong className="recipe-change-status" data-allowed={!applyBlocked}>
-          {applyBlocked ? "Chưa sẵn sàng" : "Kiểm tra máy khi nạp"}
+        <div><span>Trạng thái nạp quy cách</span><strong className="recipe-change-status" data-allowed={!applyBlocked}>
+          {applyBlocked ? "Chưa sẵn sàng nạp" : "Chờ kiểm tra máy trước khi nạp"}
         </strong></div>
       </div>
       {applyBlocked && applyBlocked !== "PLC chưa kết nối." && <Alert className="recipe-plc-condition" type="info" showIcon title={applyBlocked} />}
-      <p className="recipe-help">Chỉ nạp khi máy đã dừng. M401 được đọc trực tiếp trước khi ghi; thông tin phiên không phải dữ liệu nhận diện đọc từ PLC.</p>
+      <p className="recipe-help">Chỉ nạp khi máy đã dừng. Thông tin phiên ứng dụng dùng để theo dõi, không thay thế dữ liệu xác nhận từ PLC.</p>
     </Card>
-    {transferNotice && <Alert showIcon type="success"
-      title="Đã xác nhận công thức sản xuất"
-      description={transferNotice.message} />}
     {showValidation && errors.length > 0 && <Alert type="error" showIcon title="Thông số chưa hợp lệ"
       description={<ul className="recipe-errors">{errors.map((error, i) => <li key={i}>{error}</li>)}</ul>} />}
     <Spin spinning={loading}>
       <Card className="section-card">
-        {stationTabs || <Empty description={loading ? "Đang tải công thức…" : "Chọn mã hàng để thiết lập công thức đo"} />}
+        {canEdit && draft && <div className="recipe-selection">
+          <label className="filter-field"><span>Loại gậy</span><Select value={draft.clubType || undefined} placeholder="Chọn loại gậy"
+            disabled={busy || !!loadError} options={[{ value: 1, label: "Gậy dài" }, { value: 2, label: "Gậy ngắn" }]}
+            onChange={clubType => setDraft(current => current && ({ ...current, clubType }))} /></label>
+          <label className="filter-field"><span>Chiều dài gậy (mm)</span><InputNumber value={draft.clubLengthMm} precision={0}
+            disabled={busy || !!loadError} onChange={clubLengthMm => setDraft(current => current && ({ ...current, clubLengthMm }))} /></label>
+        </div>}
+        {stationTabs || <Empty description={loading ? "Đang tải quy cách…" : "Chọn mã hàng để thiết lập quy cách đo"} />}
       </Card>
     </Spin>
     {canEdit && <div className="recipe-actions">
-      <span>Lưu công thức theo SKU, bao gồm cả BUTT và TIP.</span>
+      <span>Lưu quy cách theo SKU, bao gồm cả BUTT và TIP.</span>
       <Space>{applyButton}
-        <Button type="primary" loading={saving} disabled={!draft || !dirty || busy || !!loadError || !dbStatus.connected} onClick={save}>Lưu công thức</Button></Space>
+        <Button type="primary" loading={saving} disabled={!draft || !dirty || busy || !!loadError || !dbStatus.connected} onClick={save}>Lưu quy cách</Button></Space>
     </div>}
     {canEdit && copyOpen && draft && <CopyRecipeModal target={draft} dirty={dirty}
       disabled={loading || saving || applying || !dbStatus.connected} onBusyChange={setCopying}
-      onCopy={next => { setDraft(next); setSaveError(""); setShowValidation(false); setTransferNotice(undefined); }}
+      onCopy={next => { setDraft(next); setSaveError(""); setShowValidation(false); }}
       onClose={() => setCopyOpen(false)} />}
     {canManageCatalog && catalogOpen && <CatalogModal disabled={busy || !dbStatus.connected} onClose={() => setCatalogOpen(false)} />}
-    <Modal open={blocker.state === "blocked"} title={writing ? "Đang xử lý công thức" : "Công thức có thay đổi chưa lưu"}
+    <Modal open={blocker.state === "blocked"} title={writing ? "Đang xử lý quy cách" : "Quy cách có thay đổi chưa lưu"}
       okText="Bỏ thay đổi và rời trang" cancelText="Ở lại trang" okButtonProps={{ disabled: writing }}
       onOk={() => { if (blocker.state === "blocked" && !writing) blocker.proceed(); }}
       onCancel={() => { if (blocker.state === "blocked") blocker.reset(); }}>

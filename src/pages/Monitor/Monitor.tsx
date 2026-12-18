@@ -5,9 +5,9 @@ import type { ColumnsType } from "antd/es/table";
 import { useNavigate } from "react-router";
 import { useLive, useLiveRecipe, useProduction, type SaveState } from "../../app/LiveProvider";
 import { useAlarm } from "../../app/AlarmProvider";
-import BendChart from "../../components/BendChart";
 import PageHeader from "../../components/PageHeader";
 import { useRecipeFailureModal } from "../../components/RecipeFailureModal";
+import { stationLabel } from "../../components/stick";
 import PointTable from "../../components/PointTable";
 import { ResultTag, ResultTiles } from "../../components/Result";
 import { useOpenStick } from "../../lib/useOpenStick";
@@ -16,11 +16,10 @@ import { db, type StickPage, type StickRow, type StickStats } from "../../lib/db
 import { productionApi, productionStatus, type ProductionSelection } from "../../lib/production";
 import { customerOptions } from "../../lib/recipe";
 import { type StickRecord } from "../../lib/plc";
-import { PLC_LOAD_SOURCE, fmtInt, fmtGrams, fmtNum, fmtRate, fmtTime } from "../../lib/format";
+import { PLC_LOAD_SOURCE, fmtInt, fmtGrams, fmtMeasurement, fmtRate, fmtTime } from "../../lib/format";
 import "./Monitor.css";
 
 const RECENT_PAGE_SIZE = 6;
-const CHART_SIZE = 30;
 
 function count(v: number | undefined, loading: boolean) {
   return v === undefined && loading ? <Spin size="small" /> : fmtInt(v ?? 0);
@@ -82,7 +81,6 @@ function ProductionSkuCard() {
       okButtonProps={{ disabled: confirming || applying || !selected || catalog.loading || !dbStatus.connected }}
       onCancel={() => { if (!inFlight.current) setOpen(false); }} onOk={() => { void confirm(); }}>
       <div className="monitor-sku-selection">
-        <p>Dừng máy trước khi xác nhận SKU. Nếu SKU đã có Recipe, hệ thống sẽ nạp bản đã lưu trước khi xác nhận.</p>
         <label className="filter-field"><span>Khách hàng</span>
           <Select aria-label="Khách hàng sản xuất" value={customer} disabled={confirming}
             options={customerOptions(list)}
@@ -94,7 +92,7 @@ function ProductionSkuCard() {
             options={list.filter(row => row.customer === customer).map(row => ({ value: row.sku, label: row.sku }))}
             onChange={setSku} />
         </label>
-        {catalog.error && <Alert type="error" showIcon title={catalog.error} />}
+      {catalog.error && <Alert type="error" showIcon title="Không tải được danh sách mã hàng" description={catalog.error} />}
       </div>
     </Modal>
   </>;
@@ -129,7 +127,7 @@ function SummaryCards({ stats, loading, startedAt }: { stats?: StickStats; loadi
             ] as const
           ).map(([name, ok, ng]) => (
             <div key={name}>
-              <b>{name}</b>
+              <b>{stationLabel(name)}</b>
               <div className="monitor-station-counts">
                 <span>OK<strong>{count(ok, loading)}</strong></span>
                 <span>NG<strong>{count(ng, loading)}</strong></span>
@@ -185,7 +183,7 @@ function CurrentStick({
         </h2>
         {r && (
           <span title={PLC_LOAD_SOURCE}>
-            {fmtTime(current.receivedAt)} · Lực đo cài đặt BUTT {fmtGrams(r.butt.load)} g / TIP{" "}
+            {fmtTime(current.receivedAt)} · Lực đo cài đặt TIP {fmtGrams(r.butt.load)} g / BUTT{" "}
             {fmtGrams(r.tip.load)} g
           </span>
         )}
@@ -193,7 +191,7 @@ function CurrentStick({
       <ResultTiles butt={r?.butt.result} tip={r?.tip.result} overall={r?.overallResult} />
       {current && current.save.state !== "saved" && (
         <div className="monitor-save">
-          Lưu CSDL <SaveTag save={current.save} />
+          Lưu dữ liệu <SaveTag save={current.save} />
           {current.save.state === "error" && <span className="monitor-save-error">{current.save.message}</span>}
         </div>
       )}
@@ -228,11 +226,11 @@ function RecentTable({
       { title: "Thời gian", dataIndex: "receivedAt", render: fmtTime, width: 120 },
       { title: "Số gậy", dataIndex: "stickNo", render: (v) => `#${v}`, width: 90 },
       { title: "SKU", dataIndex: "productCode", render: (v) => v || "Chưa gán SKU", width: 150 },
-      { title: "BUTT P1 / P2 / P3 / P4 (mm)", render: (_, r) => r.buttBends.map((v) => fmtNum(v)).join(" / "), width: 280 },
-      { title: "TIP (mm)", render: (_, r) => fmtNum(r.tipBends[0]), width: 100 },
-      { title: "BUTT", dataIndex: "buttResult", render: (v) => <ResultTag value={v} />, width: 100 },
-      { title: "TIP", dataIndex: "tipResult", render: (v) => <ResultTag value={v} />, width: 100 },
-      { title: "Overall", dataIndex: "overallResult", render: (v) => <ResultTag value={v} />, width: 100 },
+      { title: "TIP T0 / T4 / T8 / T12 (mm)", render: (_, r) => r.buttBends.map((v) => fmtMeasurement(v)).join(" / "), width: 280 },
+      { title: "BUTT (mm)", render: (_, r) => fmtMeasurement(r.tipBends[0]), width: 100 },
+      { title: "TIP", dataIndex: "buttResult", render: (v) => <ResultTag value={v} />, width: 100 },
+      { title: "BUTT", dataIndex: "tipResult", render: (v) => <ResultTag value={v} />, width: 100 },
+      { title: "Kết quả chung", dataIndex: "overallResult", render: (v) => <ResultTag value={v} />, width: 130 },
     ],
     [],
   );
@@ -264,7 +262,7 @@ function RecentTable({
 }
 
 export default function Monitor() {
-  const { dbStatus, plcStatus, info, last, savedTick } = useLive();
+  const { dbStatus, plcStatus, last, savedTick } = useLive();
   const production = useProduction();
   const connected = dbStatus.connected;
   const [recentPage, setRecentPage] = useState(1);
@@ -287,25 +285,19 @@ export default function Monitor() {
   const stats = useQuery(connected && !!sku && !!sessionId,
     () => db.stats({ productCode: sku!, productionSession: sessionId! }), [sku, sessionId, savedTick, refresh], false);
   const recent = useQuery(connected, () => db.list({}, recentPage, RECENT_PAGE_SIZE), [recentPage, savedTick, refresh]);
-  const chart = useQuery(connected, () => db.list({ productCode: measurementSku }, 1, CHART_SIZE), [measurementSku, sessionId, savedTick, refresh], false);
-
-  // Keep the existing chart scope across sessions, for the confirmed SKU or unassigned records.
-  const newestId = chart.data?.items[0]?.id;
-  const newest = useQuery(connected && newestId != null, () => db.detail(newestId!), [measurementSku, sessionId, newestId], false);
   const current = liveCurrent ?? (savedCurrent.data ? {
     record: savedCurrent.data.record,
     receivedAt: savedCurrent.data.receivedAt,
     plcProductCode: savedCurrent.data.plcProductCode,
     save: { state: "saved" as const, id: savedCurrent.data.id },
   } : undefined);
-  const latestChartRecord = newest.data && newest.data.record.productCode === measurementSku ? newest.data.record : undefined;
 
-  const error = stats.error || recent.error || chart.error || newest.error || savedCurrent.error;
+  const error = stats.error || recent.error || savedCurrent.error;
 
   return (
     <div className="monitor-page">
       <PageHeader pageKey="/monitor" />
-      {error && <Alert type="error" showIcon title={error} />}
+      {error && <Alert type="error" showIcon title="Không tải được dữ liệu giám sát" description={error} />}
 
       <section className="monitor-top" aria-label="Tổng quan">
         <ProductionSkuCard />
@@ -326,7 +318,6 @@ export default function Monitor() {
             )
           }
         />
-        <BendChart rows={chart.data?.items ?? []} loading={chart.loading} latestRecord={latestChartRecord} settings={info?.measurement} />
       </section>
 
       <RecentTable

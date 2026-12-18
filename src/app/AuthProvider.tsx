@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { authApi, operatorSession, type SessionState, type User, type Role } from "../lib/auth";
 import { errorText } from "../lib/db";
 import { logLoadFailure } from "../lib/logging";
@@ -15,6 +15,17 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+function sameSession(a: SessionState, b: SessionState) {
+  return a.role === b.role && a.sessionId === b.sessionId && a.reason === b.reason
+    && a.user?.id === b.user?.id
+    && a.user?.username === b.user?.username
+    && a.user?.displayName === b.user?.displayName
+    && a.user?.role === b.user?.role
+    && a.user?.isActive === b.user?.isActive
+    && a.user?.createdAt === b.user?.createdAt
+    && a.user?.updatedAt === b.user?.updatedAt;
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionState>(operatorSession);
@@ -36,7 +47,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (changing.current) return;
         const current = await authApi.me();
         if (active && version === revision.current) {
-          setSession(current); setError(""); setReady(true);
+          setSession(previous => sameSession(previous, current) ? previous : current);
+          setError(""); setReady(true);
           if (current.reason) setNotice(current.reason === "idle"
             ? "Đã trở về chế độ Người vận hành sau 15 phút không hoạt động."
             : "Phiên đăng nhập không còn hợp lệ. Đã trở về chế độ Người vận hành.");
@@ -92,19 +104,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [session.sessionId]);
 
-  const changeSession = async (request: () => Promise<SessionState>) => {
+  const changeSession = useCallback(async (request: () => Promise<SessionState>) => {
     if (changing.current) throw new Error("Đang xử lý tài khoản. Vui lòng chờ.");
     changing.current = true;
     revision.current++;
-    try { setSession(await request()); setNotice(""); setError(""); setReady(true); }
+    try {
+      const next = await request();
+      setSession(previous => sameSession(previous, next) ? previous : next);
+      setNotice(""); setError(""); setReady(true);
+    }
     finally { revision.current++; changing.current = false; }
-  };
+  }, []);
 
-  return <AuthContext.Provider value={{ user: session.user, role: session.role, notice, ready, error,
-    login: (username, password) => changeSession(() => authApi.login(username, password)),
-    logout: () => changeSession(async () => { await authApi.logout(); return operatorSession; }),
-    changePassword: (current, next) => changeSession(() => authApi.changePassword(current, next)),
-  }}>{children}</AuthContext.Provider>;
+  const login = useCallback((username: string, password: string) =>
+    changeSession(() => authApi.login(username, password)), [changeSession]);
+  const logout = useCallback(() => changeSession(async () => {
+    await authApi.logout();
+    return operatorSession;
+  }), [changeSession]);
+  const changePassword = useCallback((current: string, next: string) =>
+    changeSession(() => authApi.changePassword(current, next)), [changeSession]);
+  const value = useMemo<AuthContextValue>(() => ({
+    user: session.user, role: session.role, notice, ready, error, login, logout, changePassword,
+  }), [session, notice, ready, error, login, logout, changePassword]);
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

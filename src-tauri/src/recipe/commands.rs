@@ -55,6 +55,27 @@ pub async fn recipe_create(
 }
 
 #[tauri::command]
+pub async fn recipe_delete(
+    app: tauri::AppHandle,
+    auth: State<'_, crate::auth::Auth>,
+    db: State<'_, DbPool>,
+    production: State<'_, Production>,
+    lifecycle: State<'_, crate::shutdown::Shutdown>,
+    sku: String,
+) -> Result<(), String> {
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
+    let _operation = lifecycle.operation()?;
+    let _transition = production.transition.try_lock()
+        .map_err(|_| "Đang xử lý SKU hoặc công thức. Vui lòng chờ.")?;
+    if production.get().selection.as_ref().is_some_and(|selection| selection.sku == sku) {
+        return Err("Không thể xóa SKU đang được sử dụng để sản xuất.".into());
+    }
+    store::delete(&db.get()?, &sku).await?;
+    let _ = app.emit("recipe://changed", ());
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn recipe_save(
     app: tauri::AppHandle,
     auth: State<'_, crate::auth::Auth>,
@@ -239,7 +260,7 @@ async fn confirm_selection(
     })
 }
 
-async fn ensure_drained(plc: &PlcHandle) -> Result<(), String> {
+pub(crate) async fn ensure_drained(plc: &PlcHandle) -> Result<(), String> {
     use crate::plc::registers::record;
     let control = crate::plc::control::read_control_area(plc)
         .await
@@ -279,3 +300,29 @@ async fn ensure_drained(plc: &PlcHandle) -> Result<(), String> {
     Ok(())
 }
 
+
+#[tauri::command]
+pub async fn customer_list(auth: State<'_, crate::auth::Auth>, db: State<'_, DbPool>) -> Result<Vec<String>, String> {
+    let _access = auth.require(&db, crate::auth::Role::Operator).await?;
+    store::customers(&db.get()?).await
+}
+
+#[tauri::command]
+pub async fn customer_create(app: tauri::AppHandle, auth: State<'_, crate::auth::Auth>, db: State<'_, DbPool>,
+    lifecycle: State<'_, crate::shutdown::Shutdown>, name: String) -> Result<(), String> {
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
+    let _operation = lifecycle.operation()?;
+    store::create_customer(&db.get()?, &name).await?;
+    let _ = app.emit("recipe://changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn customer_delete(app: tauri::AppHandle, auth: State<'_, crate::auth::Auth>, db: State<'_, DbPool>,
+    lifecycle: State<'_, crate::shutdown::Shutdown>, name: String) -> Result<(), String> {
+    let _access = auth.require(&db, crate::auth::Role::Admin).await?;
+    let _operation = lifecycle.operation()?;
+    store::delete_customer(&db.get()?, &name).await?;
+    let _ = app.emit("recipe://changed", ());
+    Ok(())
+}

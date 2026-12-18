@@ -7,10 +7,17 @@ export const ALARM_PAGE_SIZE = 20;
 
 export function AlarmNotice({ snapshot }: { snapshot: AlarmSnapshot | null }) {
   if (!snapshot || snapshot.quality === "fresh") return null;
+  const description = snapshot.quality === "disconnected"
+    ? "Kiểm tra kết nối PLC. Các trạng thái đang hiển thị là lần cập nhật gần nhất."
+    : snapshot.quality === "paused"
+      ? "Việc cập nhật đang tạm dừng. Các trạng thái đang hiển thị là lần cập nhật gần nhất."
+      : snapshot.quality === "error"
+        ? "Không cập nhật được trạng thái cảnh báo. Kiểm tra PLC và Nhật ký hệ thống."
+        : "Chưa nhận được dữ liệu mới. Các trạng thái đang hiển thị là lần cập nhật gần nhất.";
   return <Alert className="alarm-notice" showIcon
     type={snapshot.quality === "disconnected" || snapshot.quality === "error" ? "error" : "warning"}
     title={alarmQualityLabel[snapshot.quality]}
-    description={snapshot.reason ?? "Chưa cập nhật đủ dữ liệu; giữ trạng thái cuối đã biết."} />;
+    description={description} />;
 }
 
 function AlarmState({ row, snapshot }: { row: AlarmRow; snapshot: AlarmSnapshot }) {
@@ -20,7 +27,7 @@ function AlarmState({ row, snapshot }: { row: AlarmRow; snapshot: AlarmSnapshot 
     <Tag color={row.active ? "red" : fresh ? "green" : "gold"} className={row.active ? "alarm-active-tag" : ""}>
       {row.active ? "Đang cảnh báo" : "Bình thường"}
     </Tag>
-    {!fresh && <small>Chưa cập nhật · trạng thái cuối</small>}
+    {!fresh && <small>Chưa cập nhật · giữ trạng thái gần nhất</small>}
   </span>;
 }
 
@@ -41,5 +48,5 @@ export default function AlarmTable({ snapshot, rows, page, onPageChange }: {
     scroll={{ x: 990 }} pagination={{ current: page, pageSize: ALARM_PAGE_SIZE, showSizeChanger: false,
       onChange: onPageChange, showTotal: total => `${total} cảnh báo` }}
     locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={snapshot?.quality === "fresh"
-      ? "Không có cảnh báo theo bộ lọc" : "Không có mục theo bộ lọc; chưa xác nhận đầy đủ trạng thái hiện tại"} /> }} />;
+      ? "Không có cảnh báo phù hợp với bộ lọc." : "Không tìm thấy mục phù hợp; chưa xác nhận đầy đủ trạng thái máy."} /> }} />;
 }

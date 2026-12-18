@@ -1,4 +1,5 @@
 mod app_info;
+mod cylinder;
 mod alarm;
 mod auth;
 mod config;
@@ -34,6 +35,7 @@ pub fn run() {
             let app_cfg = AppConfig::load();
             app.manage(production::Production::load(app.path().app_config_dir()?.join("production-sku.json")));
             app.manage(alarm::Alarm::new());
+            app.manage(cylinder::Cylinder::default());
             let (lifecycle, mut exit_rx) = shutdown::Shutdown::new();
             app.manage(lifecycle.clone());
             app.manage(recipe::transfer::RecipeTransfer::new(app_cfg.recipe_transfer));
@@ -161,10 +163,11 @@ pub fn run() {
             let alarm_polling = app.state::<alarm::Alarm>().polling.clone();
             let alarm_app = app.handle().clone();
             let exit_app = app.handle().clone();
+            let startup_app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut poller = Box::pin(run_poller_with_alarm(poller_plc, poll_interval, emit, save,
                     lifecycle.pause.subscribe(), lifecycle.paused.clone(), Some(alarm_polling),
-                    move |snapshot| alarm_app.state::<alarm::Alarm>().receive(&alarm_app, snapshot)));
+                    move |snapshot| alarm_app.state::<alarm::Alarm>().receive(&alarm_app, snapshot), Some(startup_app)));
                 loop {
                     tokio::select! {
                         biased;
@@ -253,8 +256,15 @@ pub fn run() {
             db::commands::report_summary,
             db::commands::report_export_batch,
             app_info::app_info,
+            cylinder::cylinder_get,
+            cylinder::cylinder_save,
+            cylinder::cylinder_apply,
+            recipe::commands::customer_list,
+            recipe::commands::customer_create,
+            recipe::commands::customer_delete,
             recipe::commands::recipe_list,
             recipe::commands::recipe_create,
+            recipe::commands::recipe_delete,
             recipe::commands::recipe_get,
             recipe::commands::recipe_save,
             recipe::commands::recipe_apply,

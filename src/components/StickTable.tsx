@@ -2,7 +2,8 @@ import { Button, Empty, Table } from "antd";
 import { EyeOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import type { StickRow } from "../lib/db";
-import { PLC_LOAD_SOURCE, fmtDateTime, fmtGrams, fmtNum } from "../lib/format";
+import { PLC_LOAD_SOURCE, fmtDateTime, fmtGrams, fmtMeasurement } from "../lib/format";
+import { pointLabel } from "./stick";
 import { ResultTag } from "./Result";
 
 /** Saved History results; BUTT has four slots and TIP has one. */
@@ -14,17 +15,17 @@ export default function StickTable({ rows, total, page, onPage, onOpen, loading,
   const columns: ColumnsType<StickRow> = [
     { title: "Thời gian đo", dataIndex: "receivedAt", render: fmtDateTime, width: columnWidth(170) },
     { title: "Số gậy", dataIndex: "stickNo", render: (v) => `#${v}`, width: columnWidth(80) },
-    { title: "BUTT", children: [
-      ...[0, 1, 2, 3].map((i) => ({ title: `P${i + 1} (mm)`, key: `b${i}`, width: columnWidth(80), render: (_: unknown, r: StickRow) => fmtNum(r.buttBends[i]) })),
+    { title: "TIP", children: [
+      ...[0, 1, 2, 3].map((i) => ({ title: `${pointLabel("BUTT", i + 1)} (mm)`, key: `b${i}`, width: columnWidth(80), render: (_: unknown, r: StickRow) => fmtMeasurement(r.buttBends[i]) })),
       { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt (g)</span>, dataIndex: "buttLoadG", render: fmtGrams, width: columnWidth(100) },
       { title: "Kết quả", dataIndex: "buttResult", render: (v) => <ResultTag value={v} />, width: columnWidth(80) },
     ] },
-    { title: "TIP", children: [
-      { title: "P1 (mm)", key: "t0", render: (_, r) => fmtNum(r.tipBends[0]), width: columnWidth(80) },
+    { title: "BUTT", children: [
+      { title: "BUTT (mm)", key: "t0", render: (_, r) => fmtMeasurement(r.tipBends[0]), width: columnWidth(80) },
       { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt (g)</span>, dataIndex: "tipLoadG", render: fmtGrams, width: columnWidth(100) },
       { title: "Kết quả", dataIndex: "tipResult", render: (v) => <ResultTag value={v} />, width: columnWidth(80) },
     ] },
-    { title: "Overall", dataIndex: "overallResult", render: (v) => <ResultTag value={v} />, width: columnWidth(90) },
+    { title: "Kết quả chung", dataIndex: "overallResult", render: (v) => <ResultTag value={v} />, width: columnWidth(110) },
     { title: "", key: "open", width: columnWidth(130), render: (_, r) => <Button type="link" icon={<EyeOutlined />} onClick={() => onOpen(r.id)}>Xem chi tiết</Button> },
   ];
   return <Table<StickRow>

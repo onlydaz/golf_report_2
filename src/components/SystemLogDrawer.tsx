@@ -84,7 +84,7 @@ export function SystemLogContent({ open = true, fixedGroup }: { open?: boolean; 
   const apply = () => {
     if (loading || busy || detailLoading) return;
     if (range && (!range[0] || !range[1] || !range[0].isBefore(range[1]))) {
-      messages.warning("Chọn đủ thời gian và bảo đảm Từ trước Đến."); return;
+      messages.warning("Vui lòng chọn đủ thời gian và bảo đảm thời điểm bắt đầu trước thời điểm kết thúc."); return;
     }
     setFilter({ from: range?.[0]?.toISOString(), to: range?.[1]?.toISOString(), level, group: fixedGroup ?? group,
       search: search.trim() || undefined, events: event ? [event] : undefined });
@@ -147,9 +147,9 @@ export function SystemLogContent({ open = true, fixedGroup }: { open?: boolean; 
     {fixedGroup !== "Alarm" && <Space wrap className="system-log-actions">
       {exportButton}
       {role === "ADMIN" && !fixedGroup && <>
-        <Button disabled={busy} onClick={() => void runAction(logsApi.openFolder)}>Mở thư mục log</Button>
+        <Button disabled={busy} onClick={() => void runAction(logsApi.openFolder)}>Mở thư mục nhật ký</Button>
         <Button danger disabled={busy || loading || !!detailLoading} onClick={() => void modal.confirm({ title: "Xóa toàn bộ nhật ký hệ thống?",
-          content: "Xóa mọi file nhật ký hệ thống và lịch sử cảnh báo đang lưu, không chỉ các dòng theo bộ lọc. Nhật ký kết nối PLC trang 4 được giữ nguyên.",
+          content: "Xóa toàn bộ nhật ký hệ thống và lịch sử cảnh báo đã lưu, không chỉ các dòng đang hiển thị. Nhật ký kết nối tại trang Kết nối PLC vẫn được giữ nguyên.",
           okText: "Xóa toàn bộ", cancelText: "Hủy", okButtonProps: { danger: true },
           onOk: () => runAction(async () => { await logsApi.clear(); if (mounted.current) { setDetails({}); setExpanded([]); setPage(1); setRevision(v => v + 1); messages.success("Đã xóa nhật ký hệ thống."); } }),
         })}>Xóa nhật ký</Button>

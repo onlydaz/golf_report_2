@@ -77,12 +77,13 @@ export interface Attempt {
 }
 
 export interface Point {
-  skipped?: boolean;
   /** 0 not measured, 1 OK, 2 NG */
   result: number;
   attemptCount: number;
   decideAttempt: number;
   /** mm; null for a point without a measurement. */ position: number | null;
+  linearPosition?: number | null;
+  ngType?: number | null;
   attempts: Attempt[];
 }
 
@@ -92,6 +93,7 @@ export interface Station {
   pointCount: number;
   ngPoint: number;
   /** PLC setpoint Load in g, retained unchanged; display directly in grams. */ load: number;
+  distance?: number | null;
   points: Point[];
 }
 

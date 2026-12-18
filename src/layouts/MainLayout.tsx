@@ -24,11 +24,12 @@ function DatabaseBanner() {
       className="db-banner"
       type="error"
       showIcon
-      title="Không kết nối được cơ sở dữ liệu. Đang thử lại sau 5 giây…"
-      description={dbStatus.error}
+      title="Mất kết nối cơ sở dữ liệu"
+      description={<><p>Đang thử kết nối lại. Một số dữ liệu có thể chưa cập nhật.</p>
+        <details><summary>Chi tiết kỹ thuật</summary>{dbStatus.error}</details></>}
     />
   ) : (
-    <Alert className="db-banner" type="info" showIcon title="Đang kết nối cơ sở dữ liệu…" />
+    <Alert className="db-banner" type="info" showIcon title="Đang kết nối cơ sở dữ liệu… Vui lòng chờ." />
   );
 }
 

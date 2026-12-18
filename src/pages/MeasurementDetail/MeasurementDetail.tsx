@@ -6,9 +6,9 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import PageHeader from "../../components/PageHeader";
 import { logLoadFailure } from "../../lib/logging";
 import { ResultTag } from "../../components/Result";
-import { attemptCount, decidingAttempt, stationPoints, stationOf, type StationKey } from "../../components/stick";
+import { attemptCount, decidingAttempt, ngTypeLabel, pointLabel, stationLabel, stationPoints, stationOf, type StationKey } from "../../components/stick";
 import { db, errorText } from "../../lib/db";
-import { PLC_LOAD_SOURCE, fmtDateTime, fmtGrams, fmtNum } from "../../lib/format";
+import { PLC_LOAD_SOURCE, fmtDateTime, fmtGrams, fmtMeasurement } from "../../lib/format";
 import type { Attempt, Point, StickRecord } from "../../lib/plc";
 import type { MeasurementNavigation } from "../../lib/useOpenStick";
 import "./MeasurementDetail.css";
@@ -22,8 +22,8 @@ function Attempts({ point }: { point: Point }) {
   const columns: ColumnsType<AttemptRow> = [
     { title: "Lượt đo", dataIndex: "n", width: 120 },
     { title: "Góc đo", render: (_, a) => `${(a.n - 1) * 90}°`, width: 120 },
-    { title: "Lực đè thực tế (g)", dataIndex: "pushDist", render: fmtGrams, width: 220 },
-    { title: "Độ cong (mm)", dataIndex: "bend", render: (v) => fmtNum(v), width: 180 },
+    { title: "Lực đè thực tế (g)", dataIndex: "pushDist", render: (v) => fmtMeasurement(v, true), width: 220 },
+    { title: "Độ cong (mm)", dataIndex: "bend", render: (v) => fmtMeasurement(v), width: 180 },
     { title: "Lượt quyết định", render: (_, a) => a.n === point.decideAttempt ? <Tag color="blue">Quyết định</Tag> : "—", width: 180 },
   ];
   return <Table<AttemptRow> className="measurement-attempts" rowKey="n" pagination={false}
@@ -35,21 +35,22 @@ function StationCard({ record, station }: { record: StickRecord; station: Statio
   const s = stationOf(record, station);
   const rows = stationPoints(s, station).map((p, i) => ({ ...p, n: i + 1 }));
   const columns: ColumnsType<PointRow> = [
-    { title: "Điểm", dataIndex: "n", render: (n) => `P${n}`, width: 80 },
-    { title: "Vị trí đo (mm)", dataIndex: "position", render: (v, p) => p.skipped ? "—" : fmtNum(v), width: 140 },
-    { title: "Kết quả", dataIndex: "result", render: (v, p) => <ResultTag value={v} skipped={p.skipped} />, width: 100 },
-    { title: "Số lượt đo", render: (_, p) => p.skipped ? "—" : attemptCount(p), width: 115 },
-    { title: "Lượt quyết định", render: (_, p) => decidingAttempt(p) ? p.decideAttempt : "—", width: 150 },
-    { title: "Số lần đo lại", render: (_, p) => p.skipped ? "—" : Math.max(0, attemptCount(p) - 1), width: 130 },
-    { title: "Lực đè thực tế lượt quyết định (g)", render: (_, p) => fmtGrams(decidingAttempt(p)?.pushDist), width: 260 },
-    { title: "Độ cong quyết định (mm)", render: (_, p) => fmtNum(decidingAttempt(p)?.bend), width: 210 },
+    { title: "Điểm", dataIndex: "n", render: (n) => pointLabel(station, n), width: 80 },
+    { title: "Vị trí đo (mm)", dataIndex: "position", render: (v) => fmtMeasurement(v), width: 140 },
+    { title: "Loại lỗi", dataIndex: "ngType", render: ngTypeLabel, width: 160 },
+    { title: "Kết quả", dataIndex: "result", render: (v) => <ResultTag value={v} />, width: 100 },
+    { title: "Số lượt đo", dataIndex: "attemptCount", width: 115 },
+    { title: "Lượt quyết định", render: (_, p) => decidingAttempt(p) ? p.decideAttempt : "Chưa đo", width: 150 },
+    { title: "Số lần đo lại", render: (_, p) => attemptCount(p) ? Math.max(0, attemptCount(p) - 1) : "Chưa đo", width: 130 },
+    { title: "Lực đè thực tế lượt quyết định (g)", render: (_, p) => decidingAttempt(p) ? fmtMeasurement(decidingAttempt(p)!.pushDist, true) : "Chưa đo", width: 260 },
+    { title: "Độ cong quyết định (mm)", render: (_, p) => decidingAttempt(p) ? fmtMeasurement(decidingAttempt(p)!.bend) : "Chưa đo", width: 210 },
   ];
-  return <Card className="section-card measurement-station" title={`Trạm ${station}`}>
+  return <Card className="section-card measurement-station" title={`Trạm ${stationLabel(station)}`}>
     <dl className="measurement-station-summary">
       <div title={PLC_LOAD_SOURCE}><dt>Lực đè cài đặt</dt><dd>{fmtGrams(s.load)} g</dd></div>
       <div><dt>Kết quả</dt><dd><ResultTag value={s.result} /></dd></div>
-      <div><dt>Số điểm đo</dt><dd>{station === "BUTT" ? 4 : 1}</dd></div>
-      <div><dt>Điểm NG</dt><dd>{s.ngPoint > 0 ? `P${s.ngPoint}` : "—"}</dd></div>
+      <div><dt>Số điểm đo</dt><dd>{s.pointCount}</dd></div>
+      <div><dt>Điểm NG</dt><dd>{s.ngPoint > 0 ? pointLabel(station, s.ngPoint) : "—"}</dd></div>
     </dl>
     <Table<PointRow> className="measurement-points" rowKey="n" pagination={false}
       columns={columns} dataSource={rows} scroll={{ x: 1233 }}
@@ -86,17 +87,17 @@ export default function MeasurementDetail() {
   const shown = liveSource ?? loaded;
   const shownError = id === "live" && !liveSource ? "Bản ghi live không còn khả dụng. Hãy quay lại Giám sát và mở lại bản ghi." : error;
   return <div className="measurement-detail-page">
-    <PageHeader title="Chi tiết phép đo" extra={<Button icon={<ArrowLeftOutlined />}
+    <PageHeader title="Chi tiết phép đo" extraBeforeStatus={<Button icon={<ArrowLeftOutlined />}
       onClick={() => navigation?.background ? navigate(-1) : navigate(id === "live" ? "/monitor" : "/history", { replace: true })}>Quay lại</Button>} />
     {shownError ? <Alert type="error" showIcon title={shownError} /> : !shown ? <Spin /> : <>
       <Card className="section-card" title="Thông tin chung">
         <dl className="measurement-info">
           <div><dt>Mã phép đo</dt><dd>{id === "live" ? "Bản ghi live · Chưa có mã lưu" : `#${id}`}</dd></div>
           <div><dt>SKU</dt><dd>{shown.record.productCode || "—"}</dd></div>
-          <div><dt>SKU gốc PLC</dt><dd>{shown.plcProductCode || "—"}</dd></div>
+          <div><dt>SKU ghi nhận từ PLC</dt><dd>{shown.plcProductCode || "—"}</dd></div>
           <div><dt>Số gậy</dt><dd>#{shown.record.stickNo}</dd></div>
           <div><dt>Thời gian nhận</dt><dd>{fmtDateTime(shown.receivedAt)}</dd></div>
-          <div><dt>RecordSeq</dt><dd>{shown.record.recordSeq}</dd></div>
+          <div><dt>Số thứ tự bản ghi</dt><dd>{shown.record.recordSeq}</dd></div>
           <div><dt>Kết quả tổng thể</dt><dd><ResultTag value={shown.record.overallResult} /></dd></div>
         </dl>
       </Card>

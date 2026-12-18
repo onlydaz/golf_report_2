@@ -1,6 +1,7 @@
 .measurement-detail-page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .measurement-detail-page .page-heading { margin-bottom: 0; flex-wrap: wrap; }
-.measurement-detail-page .page-heading > .ant-btn { margin-left: auto; }
+.measurement-detail-page .page-heading-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.measurement-detail-page .page-heading-actions .page-status { margin-left: 0; }
 .measurement-info, .measurement-station-summary { display: grid; gap: 20px 24px; margin: 0; }
 .measurement-info { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .measurement-station-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 24px; }

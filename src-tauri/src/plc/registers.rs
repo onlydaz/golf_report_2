@@ -1,6 +1,6 @@
 //! Register map of the X212PI data table (Delta AS200, Modbus TCP).
 //!
-//! Source: docs/X212PI-Register-Mapping-PLC-Software.xlsx
+//! Source: docs/X212PI-Register-Mapping-PLC-Software_V1.xlsx
 //!   - sheet `Tong_quan`         : overall layout
 //!   - sheet `Vung_dieu_khien`   : control area   -> [`control`]
 //!   - sheet `Cau_truc_ban_ghi`  : stick record   -> [`record`]
@@ -102,8 +102,11 @@ pub mod record {
     /// Station 3, tip end. Unused points/attempts are left as 0.
     pub const TIP: u16 = 120;
 
-    // ---- 4. Reserved
-    /// INT[24]. Reserved for future fields.
+    // ---- Workbook V1 extensions inside the former tail reserve.
+    pub const BUTT_DISTANCE: u16 = 126; // New workbook: REAL, description/unit still requires confirmation.
+    pub const LINEAR_POSITIONS: u16 = 216; // Four REALs, TIP T0/T4/T8/T12 (internal BUTT).
+    pub const NG_TYPES: u16 = 224; // Five INTs, last is internal TIP / displayed BUTT.
+    // Whole tail boundary retained for layout assertions, including its extensions.
     pub const RESERVE_END: u16 = 216;
     pub const RESERVE_END_LEN: u16 = 24;
 
@@ -128,7 +131,7 @@ pub mod record {
         pub const NG_POINT: u16 = 2;
         /// INT. Reserved.
         pub const RESERVE1: u16 = 3;
-        /// REAL, g. Configured load; converted to kg only for display.
+        /// REAL, g. Configured load in g; no scaling.
         pub const LOAD: u16 = 4;
         /// INT[2]. Reserved.
         pub const RESERVE2: u16 = 6;
@@ -171,7 +174,7 @@ pub mod record {
     /// One attempt: offsets relative to [`point::attempt`].
     pub mod attempt {
         pub const LEN: u16 = 4;
-        /// REAL, kg. Actual applied load, confirmed for the current PLC.
+        /// REAL. Actual load displayed in g; workbook unit awaits PLC confirmation.
         /// Legacy PushDist name; the old workbook labels this mm. No scaling here.
         pub const PUSH_DIST: u16 = 0;
         /// REAL, mm. Measured bend.

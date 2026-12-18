@@ -39,8 +39,8 @@ const skuColumns: ColumnsType<SkuSummary> = [
   { title: "Tổng số gậy", dataIndex: "total", render: fmtInt },
   { title: "OK", dataIndex: "ok", render: fmtInt, className: "history-ok" },
   { title: "NG", dataIndex: "ng", render: fmtInt, className: "history-ng" },
-  { title: "NG BUTT", dataIndex: "buttNg", render: fmtInt },
-  { title: "NG TIP", dataIndex: "tipNg", render: fmtInt },
+  { title: "NG TIP", dataIndex: "buttNg", render: fmtInt },
+  { title: "NG BUTT", dataIndex: "tipNg", render: fmtInt },
   { title: "Tỷ lệ OK", render: (_, r) => fmtRate(r.ok, r.total) },
 ];
 
@@ -79,7 +79,7 @@ export default function History() {
     setDraft(next);
     const complete = (!next.from && !next.to) || (!!next.from && !!next.to);
     const valid = complete && !(next.from && next.to && next.from.isAfter(next.to, "day"));
-    setFilterError(valid ? "" : "Chọn đủ ngày và bảo đảm Từ ngày không sau Đến ngày.");
+    setFilterError(valid ? "" : "Vui lòng chọn đủ ngày và bảo đảm ngày bắt đầu không sau ngày kết thúc.");
     // Other controls still apply immediately while the date range is incomplete.
     const nextFilter = {
       ...filter,
@@ -109,8 +109,8 @@ export default function History() {
     ["OK", fmtInt(s?.ok), "green"],
     ["NG", fmtInt(s?.ng), "red"],
     ["Tỷ lệ OK", s ? fmtRate(s.ok, s.total) : "—", "green"],
-    ["NG BUTT", fmtInt(s?.buttNg), "red"],
-    ["NG TIP", fmtInt(s?.tipNg), "red"],
+    ["NG TIP", fmtInt(s?.buttNg), "red"],
+    ["NG BUTT", fmtInt(s?.tipNg), "red"],
   ];
   const total = sticks.data?.total ?? 0;
   const shownFrom = total ? (page - 1) * PAGE_SIZE + 1 : 0;
@@ -147,7 +147,7 @@ export default function History() {
             />
           </label>
           <label className="filter-field">
-            <span>Kết quả Overall</span>
+            <span>Kết quả chung</span>
             <Select
               allowClear
               placeholder="Tất cả"
@@ -167,7 +167,7 @@ export default function History() {
         {filterError && <Alert type="warning" showIcon title={filterError} />}
       </Card>
 
-      {error && <Alert type="error" showIcon title={error} />}
+      {error && <Alert type="error" showIcon title="Không tải được dữ liệu lịch sử" description={error} />}
 
       <section className="history-stats" aria-label="Thống kê theo bộ lọc">
         {cards.map(([label, value, tone]) => (
@@ -180,7 +180,7 @@ export default function History() {
 
       <Card
         className="section-card"
-        title="Các lần chạy theo SKU"
+        title="Sản lượng và kết quả theo SKU"
         extra={<span className="history-note">Hiển thị {skus.data?.length ?? 0} SKU · Chọn một dòng để xem gậy</span>}
       >
         <Table<SkuSummary>
@@ -201,7 +201,7 @@ export default function History() {
               setPage(1);
             },
           })}
-          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có gậy nào theo bộ lọc" /> }}
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không tìm thấy gậy phù hợp với bộ lọc." /> }}
         />
       </Card>
 

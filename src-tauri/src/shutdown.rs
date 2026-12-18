@@ -81,15 +81,18 @@ impl Shutdown {
         .await
         .map_err(|_| "Chưa hoàn tất chu kỳ đọc/lưu/ACK. Vui lòng chờ trước khi nạp công thức.")?
         .map_err(|_| "Không xác nhận được trạng thái thu thập dữ liệu.")?;
-        let work = self.work.lock().unwrap();
-        if work.saves != 0 || work.failed != 0 {
-            return Err(
-                "Còn kết quả chờ lưu hoặc lưu lỗi. Cần xử lý trước khi xác nhận SKU sản xuất."
-                    .into(),
-            );
-        }
+        self.ensure_saved()?;
         Ok(guard)
     }
+    /// Shared by manual pause and startup work already running inside the poller boundary.
+    pub(crate) fn ensure_saved(&self) -> Result<(), String> {
+        let work = self.work.lock().unwrap();
+        if work.saves != 0 || work.failed != 0 {
+            return Err("Còn kết quả chờ lưu hoặc lưu lỗi. Cần xử lý trước khi ghi thông số PLC.".into());
+        }
+        Ok(())
+    }
+
     pub fn finish_save(&self, success: bool) {
         let mut work = self.work.lock().unwrap();
         work.saves -= 1;

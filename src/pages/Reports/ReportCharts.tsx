@@ -3,6 +3,7 @@ import { Card, Empty, Pagination, Select, Spin } from "antd";
 import dayjs from "dayjs";
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { ReportSummary, StickFilter } from "../../lib/db";
+import { pointLabel } from "../../components/stick";
 import { referenceCpk } from "../../lib/reportStats";
 import { reportTimeline } from "../../lib/reportTimeline";
 import { fmtInt, fmtNum, fmtRate } from "../../lib/format";
@@ -61,7 +62,7 @@ export function QualityCharts({ report, loading, filter, exportPage, ratePage = 
           const ratio = report?.stats.total ? p.ng / report.stats.total : 0;
           const y = 30 + i * 52;
           return <g key={`${p.station}-${p.pointNo}`}>
-            <text x={16} y={y + 13} fontSize={15} fill={colors.navy800}>{p.station} P{p.pointNo}</text>
+            <text x={16} y={y + 13} fontSize={15} fill={colors.navy800}>{pointLabel(p.station, p.pointNo)}</text>
             <rect x={115} y={y} width={760} height={16} rx={6} fill={p.ng ? "#fdebe9" : "#e5f4eb"} />
             <rect x={115} y={y} width={760 * ratio} height={16} rx={6} fill={colors.ngSolid} />
             <text x={900} y={y + 13} fontSize={15} fill={colors.navy800}>{fmtInt(p.ng)} · {p.ng ? fmtRate(p.ng, report?.stats.total ?? 0) : "0%"}</text>
@@ -69,7 +70,7 @@ export function QualityCharts({ report, loading, filter, exportPage, ratePage = 
         })}
       </svg> : <div className="report-ng-list">
         {ng.map((p) => <div key={`${p.station}-${p.pointNo}`} className="report-ng-row">
-          <span className="report-ng-label">{p.station} P{p.pointNo}</span>
+          <span className="report-ng-label">{pointLabel(p.station, p.pointNo)}</span>
           <div className={`report-ng-track ${p.ng === 0 ? "report-ng-track-zero" : ""}`}><span style={{ width: `${report?.stats.total ? p.ng * 100 / report.stats.total : 0}%` }} /></div>
           <b className="report-ng-value">{fmtInt(p.ng)} · {p.ng ? fmtRate(p.ng, report?.stats.total ?? 0) : "0%"}</b>
         </div>)}
@@ -111,9 +112,9 @@ export function Histogram({ report, loading, exportPoint }: { report?: ReportSum
   }) : [];
   const total = bins.reduce((s, b) => s + b.count, 0);
   const outside = bins.filter((b) => b.outside).reduce((s, b) => s + b.count, 0);
-  return <Card className="section-card" title={exportPoint !== undefined && point ? `Phân bố độ cong BUTT · P${point}` : "Phân bố độ cong BUTT (tất cả điểm)"}
-    extra={<Select aria-label="Điểm phân bố độ cong BUTT" value={point} onChange={setPoint}
-      options={[{ value: 0, label: "Tất cả điểm" }, ...[1, 2, 3, 4].map((n) => ({ value: n, label: `P${n}` }))]} />}>
+  return <Card className="section-card" title={exportPoint !== undefined && point ? `Phân bố độ cong ${pointLabel("BUTT", point)}` : "Phân bố độ cong TIP (tất cả điểm)"}
+    extra={<Select aria-label="Điểm phân bố độ cong TIP" value={point} onChange={setPoint}
+      options={[{ value: 0, label: "Tất cả điểm" }, ...[1, 2, 3, 4].map((n) => ({ value: n, label: pointLabel("BUTT", n) }))]} />}>
     <Spin spinning={loading}>
       <div className="report-hist-stats">
         <span>Tổng lượt đo <b>{limits ? fmtInt(total) : "—"}</b></span>
@@ -131,9 +132,9 @@ export function Histogram({ report, loading, exportPoint }: { report?: ReportSum
           <Tooltip formatter={(v) => [fmtInt(Number(v)), "Lượt đo"]} labelFormatter={(v) => `${v} mm`} />
           <Bar dataKey="count" isAnimationActive={false}>{bins.map((b) => <Cell key={b.bucket} fill={b.outside ? colors.limit : colors.primary} />)}<LabelList dataKey="count" position="top" /></Bar>
         </BarChart></ResponsiveContainer>
-      </div></div> : <div className="report-chart">{empty(!report ? "Chưa có dữ liệu báo cáo" : !limits ? "Chưa cấu hình giới hạn BUTT hợp lệ" : "Chưa có lượt đo BUTT theo bộ lọc")}</div>}
+      </div></div> : <div className="report-chart">{empty(!report ? "Chưa có dữ liệu báo cáo" : !limits ? "Chưa cấu hình giới hạn TIP hợp lệ" : "Chưa có lượt đo TIP theo bộ lọc")}</div>}
       <p className="report-note report-distribution-summary">Trung bình: {fmtNum(distribution?.mean)} mm · Độ lệch chuẩn mẫu: {fmtNum(distribution?.sampleStdDev)} mm · Cpk tham chiếu: {fmtNum(cpk)}</p>
-      {!!report?.invalidAttempts && <p className="report-note">Bỏ qua {fmtInt(report.invalidAttempts)} lượt BUTT có độ cong không hữu hạn.</p>}
+      {!!report?.invalidAttempts && <p className="report-note">Bỏ qua {fmtInt(report.invalidAttempts)} lượt TIP có độ cong không hữu hạn.</p>}
     </Spin>
   </Card>;
 }

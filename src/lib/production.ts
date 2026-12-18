@@ -11,7 +11,7 @@ export interface ProductionSnapshot {
 export function productionStatus(snapshot: ProductionSnapshot | undefined, connected: boolean) {
   const confirmed = connected && !!snapshot?.selection && !snapshot?.error;
   const label = !snapshot?.selection ? "Chưa chọn SKU" : !confirmed ? "Chưa xác nhận SKU" : snapshot?.mode.kind === "existing_plc"
-    ? "Sử dụng thông số hiện có của PLC" : "Sử dụng Recipe đã nạp trong phiên";
+    ? "Đang dùng thông số hiện có trên PLC" : "Đang dùng quy cách đo đã nạp";
   return { confirmed, label };
 }
 export const productionApi = {

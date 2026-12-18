@@ -35,7 +35,7 @@ export default function PlcConnection() {
   const metrics = [
     { label: "Thời gian kết nối", value: connected ? fmtDateTime(d?.connectedAt) : "—" },
     { label: "Thời gian đã kết nối", value: connected ? elapsed(d?.connectedAt, now) : "—" },
-    { label: "Heartbeat PLC", value: fmtInt(c?.heartbeat) },
+    { label: "Tín hiệu kết nối PLC", value: fmtInt(c?.heartbeat), title: "Bộ đếm xác nhận trao đổi dữ liệu gần nhất với PLC" },
     { label: "Độ trễ đọc", value: connected && d?.readLatencyMs != null ? `${fmtNum(d.readLatencyMs, 1)} ms` : "—", title: "Thời gian hoàn thành lượt đọc gần nhất qua Actor, gồm thời gian chờ hàng đợi" },
     { label: "DataReady", value: fmtInt(c?.dataReady) },
     { label: "PC_ReadDone", value: fmtInt(c?.pcReadDone) },
@@ -43,7 +43,7 @@ export default function PlcConnection() {
     { label: "Lỗi đọc hôm nay", value: d ? fmtInt(today ? d.readErrorsToday : 0) : "—", title: "Số lượt đọc thất bại hôm nay trong phiên ứng dụng hiện tại" },
     { label: "Mất kết nối hôm nay", value: d ? fmtInt(today ? d.disconnectsToday : 0) : "—", title: "Số lần mất kết nối sau khi đã kết nối thành công, hôm nay trong phiên ứng dụng hiện tại" },
     { label: "TotalCount", value: fmtInt(c?.totalCount) },
-    { label: "StickNo", value: <>{fmtInt(latestStickNo)}<small className="plc-record-source">Bản ghi gần nhất</small></>, title: "Số gậy từ bản ghi nhận gần nhất, hoặc bản ghi đã lưu gần nhất khi chưa nhận dữ liệu trong phiên này; không phải giá trị PLC live" },
+    { label: "Số gậy gần nhất", value: <>{fmtInt(latestStickNo)}<small className="plc-record-source">Bản ghi gần nhất</small></>, title: "Số gậy từ bản ghi nhận gần nhất, hoặc bản ghi đã lưu gần nhất khi chưa nhận dữ liệu trong phiên này" },
     { label: "Lần đọc cuối", value: fmtDateTime(lastPoll) },
   ];
   const clear = async () => {
@@ -73,7 +73,7 @@ export default function PlcConnection() {
         <Card className="section-card" title="Trạng thái kết nối" extra={<Tag color={connected ? "green" : status?.state === "disconnected" ? "red" : "gold"}>
           {connected ? "Đã kết nối" : status?.state === "disconnected" ? "Mất kết nối" : status ? "Đang kết nối" : "Chưa có dữ liệu"}
         </Tag>}>
-          {pollError && <Alert className="plc-read-error" type="error" showIcon title="Lỗi đọc PLC" description={pollError.message} />}
+          {pollError && <Alert className="plc-read-error" type="error" showIcon title="Không đọc được trạng thái PLC" description={pollError.message} />}
           <dl className="plc-metrics">{metrics.map((m) => <div key={m.label} title={m.title}><dt>{m.label}</dt><dd>{m.value}</dd></div>)}</dl>
         </Card>
         <Card className="section-card" title="Nhật ký kết nối PLC" extra={isAdmin && <Button onClick={clear} loading={clearing} disabled={!d?.logs.length}>Xóa</Button>}>

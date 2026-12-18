@@ -4,6 +4,7 @@ import Monitor from "../pages/Monitor/Monitor";
 import History from "../pages/History/History";
 import Reports from "../pages/Reports/Reports";
 import PlcConnection from "../pages/PlcConnection/PlcConnection";
+import Cylinder from "../pages/Cylinder/Cylinder";
 import Recipe from "../pages/Recipe/Recipe";
 import Users from "../pages/Users/Users";
 import Alarm from "../pages/Alarm/Alarm";
@@ -37,6 +38,7 @@ export default function Workspace() {
         <Route path="/reports" element={<Reports />} />
         <Route path="/alarms" element={<Alarm />} />
         <Route path="/plc" element={role !== "OPERATOR" ? <PlcConnection /> : <Navigate to="/monitor" replace />} />
+        <Route path="/cylinder" element={role === "ADMIN" ? <Cylinder key={user?.id} /> : <Navigate to="/monitor" replace />} />
         <Route path="/recipe" element={role !== "OPERATOR" ? <Recipe key={user?.id} /> : <Navigate to="/monitor" replace />} />
         <Route path="/users" element={user?.role === "ADMIN" ? <Users /> : <Navigate to="/monitor" replace />} />
         <Route path="/measurements/:id" element={null} />

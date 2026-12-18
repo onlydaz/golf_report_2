@@ -37,7 +37,7 @@ fn is_rising(prev: Option<i16>, now: i16) -> bool {
 
 async fn read_record0(plc: &PlcHandle) -> Result<StickRecord, PlcError> {
     let words = plc.read_holding_registers(record::start(0), record::LEN).await?;
-    StickRecord::decode(&words).ok_or_else(|| PlcError::Exception {
+    StickRecord::decode_current(&words).ok_or_else(|| PlcError::Exception {
         code: 0,
         message: format!("expected {} registers, got {}", record::LEN, words.len()),
     })
@@ -89,7 +89,7 @@ pub async fn run_poller_with_shutdown<F, Fut>(
     F: FnMut(StickRecord) -> Fut,
     Fut: Future<Output = ()>,
 {
-    run_poller_with_alarm(plc, period, emit, save, pause, paused, None, |_| {}).await;
+    run_poller_with_alarm(plc, period, emit, save, pause, paused, None, |_| {}, None).await;
 }
 
 /// The same collection loop, with one optional read-only region at its safe boundary.
@@ -102,6 +102,7 @@ pub async fn run_poller_with_alarm<F, Fut>(
     paused: watch::Sender<bool>,
     alarm: Option<AlarmPolling>,
     mut receive_alarm: impl FnMut(PollingSnapshot),
+    startup_app: Option<tauri::AppHandle>,
 ) where
     F: FnMut(StickRecord) -> Fut,
     Fut: Future<Output = ()>,
@@ -242,6 +243,9 @@ pub async fn run_poller_with_alarm<F, Fut>(
         // Do not read Alarm between record/save/ACK, during pending ACK or before PLC clears DataReady.
         // Recipe waits for paused=true from this exact loop, so no Alarm read can interrupt its writes.
         if pending_ack.is_none() && prev_ready == Some(0) && !*pause.borrow() {
+            if let Some(app) = &startup_app {
+                crate::cylinder::startup_at_boundary(app, &plc).await;
+            }
             if let Some(alarm) = &alarm {
                 if let Some(snapshot) = alarm.read_due(&plc, &pause).await { receive_alarm(snapshot); }
             }

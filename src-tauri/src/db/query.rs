@@ -9,20 +9,16 @@ use sqlx::{FromRow, PgPool, Postgres, QueryBuilder};
 
 use crate::plc::record::StickRecord;
 
-/// Logical slots also cover older records with missing BUTT rows or surplus TIP rows.
-/// Skipped slots have no measurements; the database schema and raw words stay unchanged.
+/// Fixed display slots. Missing historical rows remain missing measurements.
 pub(super) const POINTS_CTE: &str = "WITH measurement_points AS (
     SELECT s.id AS stick_id, v.station, v.point_no,
-        CASE WHEN k.skipped THEN 0 ELSE COALESCE(p.result, 0) END::int2 AS result,
-        CASE WHEN k.skipped THEN 0 ELSE COALESCE(p.attempt_count, 0) END::int2 AS attempt_count,
-        CASE WHEN k.skipped THEN 0 ELSE COALESCE(p.decide_attempt, 0) END::int2 AS decide_attempt,
-        CASE WHEN k.skipped OR COALESCE(p.result, 0) = 0 THEN NULL ELSE p.position_mm END AS position_mm,
-        k.skipped
+        COALESCE(p.result, 0)::int2 AS result,
+        COALESCE(p.attempt_count, 0)::int2 AS attempt_count,
+        COALESCE(p.decide_attempt, 0)::int2 AS decide_attempt,
+        p.position_mm, p.ng_type, p.linear_position_mm
     FROM stick s
     CROSS JOIN (VALUES ('BUTT', 1::int2), ('BUTT', 2::int2), ('BUTT', 3::int2), ('BUTT', 4::int2), ('TIP', 1::int2)) v(station, point_no)
     LEFT JOIN point_result p ON p.stick_id = s.id AND p.station = v.station AND p.point_no = v.point_no
-    LEFT JOIN point_result p1 ON p1.stick_id = s.id AND p1.station = 'BUTT' AND p1.point_no = 1
-    CROSS JOIN LATERAL (SELECT v.station = 'BUTT' AND v.point_no > 1 AND COALESCE(p1.result, 0) = 2 AS skipped) k
 ) ";
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -213,14 +209,14 @@ pub struct StickDetail {
 }
 
 pub async fn stick_detail(pool: &PgPool, id: i64) -> Result<Option<StickDetail>, sqlx::Error> {
-    let row: Option<(i64, DateTime<Utc>, Vec<u8>, String)> =
-        sqlx::query_as("SELECT id, received_at, raw_words, product_code FROM stick WHERE id = $1")
+    let row: Option<(i64, DateTime<Utc>, Vec<u8>, String, bool)> =
+        sqlx::query_as("SELECT id, received_at, raw_words, product_code, has_ng_type FROM stick WHERE id = $1")
             .bind(id)
             .fetch_optional(pool)
             .await?;
-    Ok(row.and_then(|(id, received_at, raw, product_code)| {
+    Ok(row.and_then(|(id, received_at, raw, product_code, has_ng_type)| {
         let words: Vec<u16> = raw.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
-        StickRecord::decode(&words).map(|mut record| {
+        (if has_ng_type { StickRecord::decode_current(&words) } else { StickRecord::decode(&words) }).map(|mut record| {
             let plc_product_code = record.product_code.clone();
             record.product_code = product_code;
             StickDetail { id, received_at, record, plc_product_code }

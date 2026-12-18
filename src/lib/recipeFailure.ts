@@ -17,7 +17,7 @@ export interface RecipeFailure {
 }
 
 /** Validate the IPC envelope only. All diagnosis and operator text come from Rust. */
-export function recipeFailure(value: unknown, fallbackTitle = "Nạp công thức chưa thành công"): RecipeFailure {
+export function recipeFailure(value: unknown, fallbackTitle = "Nạp quy cách đo chưa thành công"): RecipeFailure {
   const failure = value && typeof value === "object" && "failure" in value ? value.failure : undefined;
   if (failure && typeof failure === "object"
     && "code" in failure && typeof failure.code === "string"
@@ -31,12 +31,20 @@ export function recipeFailure(value: unknown, fallbackTitle = "Nạp công thứ
       && typeof row.address === "string" && typeof row.name === "string"
       && (row.value === null || typeof row.value === "string")
       && (row.expected === null || typeof row.expected === "string") && typeof row.affected === "boolean")) {
-    return failure as RecipeFailure;
+    const result = failure as RecipeFailure;
+    return {
+      ...result,
+      title: result.title.replace(/công thức/gi, "quy cách đo"),
+      message: result.message.replace("Không đọc được trạng thái M401 hợp lệ", "Chưa xác nhận được trạng thái máy")
+        .replace(/Recipe/g, "quy cách đo").replace(/M401/g, "trạng thái máy"),
+      guidance: (result.code === "machine_running" ? "Sau khi dừng máy, thực hiện lại thao tác." : result.guidance)
+        .replace(/M401/g, "trạng thái máy").replace(/Recipe/g, "quy cách đo"),
+    };
   }
   return {
     code: "response_unavailable", title: fallbackTitle,
-    message: "Không nhận được kết quả thao tác từ backend.",
-    guidance: "Kiểm tra kết nối và Nhật ký; chưa đủ bằng chứng xác nhận SKU.",
+    message: "Chưa nhận được xác nhận hoàn tất thao tác.",
+    guidance: "Kiểm tra kết nối PLC và Nhật ký hệ thống; chưa đủ căn cứ xác nhận SKU.",
     registers: [],
     evidenceLabel: "Chưa có dữ liệu tại bước lỗi", writeRange: null,
   };

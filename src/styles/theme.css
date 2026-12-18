@@ -101,3 +101,8 @@ body { margin: 0; min-width: 760px; background: var(--c-page-bg); }
 .saved-stick-table .ant-table-thead > tr > th::before { display: none; }
 .saved-stick-table .ant-tag { margin-inline-end: 0; }
 .saved-stick-table .ant-btn-link { height: 28px; padding-inline: 0; }
+
+.measurement-result { color: #fff !important; font-weight: 700; border: 0; padding: 4px 12px; }
+.measurement-result-ok { background: var(--c-ok-solid) !important; }
+.measurement-result-ng { background: var(--c-ng-solid) !important; }
+.measurement-result-none { background: #64748b !important; }

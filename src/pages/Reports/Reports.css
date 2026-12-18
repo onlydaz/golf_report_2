@@ -54,8 +54,11 @@
 .report-hist-chart { height: 340px; min-width: 850px; }
 .report-note { margin: 0; font-size: 13px; color: var(--c-navy-500); line-height: 1.6; }
 .report-point-table + .report-note { margin-top: 12px; }
-.report-point-table .ant-table-cell { padding: 10px 14px !important; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
-.report-point-table .ant-table-cell:first-child { text-align: left; }
+.report-point-table .ant-table-cell { padding: 10px 14px !important; font-size: 14px; font-variant-numeric: tabular-nums; }
+.report-point-table .ant-table-thead > tr > th.ant-table-cell,
+.report-point-table .ant-table-tbody > tr > td.ant-table-cell { text-align: center !important; }
+.report-point-table .ant-table-thead > tr > th.ant-table-cell:first-child,
+.report-point-table .ant-table-tbody > tr > td.ant-table-cell:first-child { text-align: left !important; }
 .report-measurements .ant-table-cell { padding: 14px 12px !important; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .report-measurements .ant-table-thead > tr > th.ant-table-cell { text-align: center; font-weight: 500; }
 .report-measurements .ant-table-thead > tr > th::before { display: none; }

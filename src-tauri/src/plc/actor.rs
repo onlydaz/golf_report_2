@@ -144,7 +144,38 @@ async fn connect(
         };
 
         match result {
-            Ok(ctx) => return Some(ctx),
+            Ok(mut ctx) => {
+                // A TCP accept alone does not establish that a PLC is available.
+                // Confirm it with the same read-only control-area request used by
+                // the poller before publishing Connected to the rest of the app.
+                let probe = PlcOp::ReadHoldingRegisters {
+                    addr: super::registers::control::START,
+                    count: super::registers::control::LEN,
+                };
+                match execute(&mut ctx, &probe, cfg.request_timeout).await {
+                    Ok(PlcValue::Words(words))
+                        if super::control::ControlArea::decode(&words).is_some() => return Some(ctx),
+                    Ok(_) => {
+                        let _ = ctx.disconnect().await;
+                        crate::logging::Entry::new("WARN", "PLC", "plc_connect_failed", "Kết nối PLC thất bại; sẽ thử lại")
+                            .detail("invalid_control_response").send();
+                        status.send_replace(PlcStatus::Disconnected { reason: "invalid PLC control response".into() });
+                    }
+                    Err(ExecError::Exception(err)) => {
+                        let _ = ctx.disconnect().await;
+                        crate::logging::Entry::new("WARN", "PLC", "plc_connect_failed", "Kết nối PLC thất bại; sẽ thử lại")
+                            .detail(format!("control_probe_failed: {}", err.kind())).send();
+                        status.send_replace(PlcStatus::Disconnected { reason: err.to_string() });
+                    }
+                    Err(ExecError::Disconnect(reason)) => {
+                        let _ = ctx.disconnect().await;
+                        crate::logging::Entry::new("WARN", "PLC", "plc_connect_failed", "Kết nối PLC thất bại; sẽ thử lại")
+                            .detail("control_probe_failed").send();
+                        status.send_replace(PlcStatus::Disconnected { reason });
+                    }
+                }
+                backoff = (backoff * 2).clamp(cfg.reconnect_min, cfg.reconnect_max);
+            }
             Err(reason) => {
                 crate::logging::Entry::new("WARN", "PLC", "plc_connect_failed", "Kết nối PLC thất bại; sẽ thử lại")
                     .detail(if reason == "connect timeout" { "connect_timeout" } else { "connect_error" }).send();

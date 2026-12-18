@@ -1,6 +1,6 @@
 const pad = (n: number) => String(n).padStart(2, "0");
 
-export const PLC_LOAD_SOURCE = "Load từ kết quả đo PLC (g), hiển thị trực tiếp bằng gam; không thay bằng giá trị cấu hình.";
+export const PLC_LOAD_SOURCE = "Lực ghi nhận trong kết quả đo từ PLC (g), hiển thị nguyên giá trị; không thay bằng thông số cài đặt.";
 
 /** "25/11/2026 10:21:03", local time. */
 export function fmtDateTime(v: string | Date | null | undefined): string {
@@ -34,3 +34,10 @@ export function fmtGrams(g: number | null | undefined): string {
 /** "95,5%" of `part` in `total`. */
 export const fmtRate = (part: number, total: number) =>
   `${(total ? (part * 100) / total : 0).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`;
+
+/** Measurement cells distinguish missing/non-finite values from a real PLC zero. */
+export function fmtMeasurement(value: number | null | undefined, grams = false): string {
+  if (value == null) return "Chưa đo";
+  if (!Number.isFinite(value)) return "Dữ liệu không hợp lệ";
+  return grams ? fmtGrams(value) : fmtNum(value);
+}

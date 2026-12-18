@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { db, errorText, onDbError, onDbStatus, onSaved, type AppInfo, type DbStatus } from "../lib/db";
 import { recipeApi, type RecipeCatalog } from "../lib/recipe";
 import { useQuery } from "../lib/useQuery";
@@ -40,6 +40,7 @@ interface Live {
   /** Incremented on every `db://saved`, so pages can re-query. */
   savedTick: number;
   catalog: RecipeCatalog;
+  customers: { data?: string[]; loading: boolean; error: string };
 }
 
 /** Changes every poll (500 ms): kept apart so pages that do not show it are not re-rendered. */
@@ -105,6 +106,9 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [savedTick, setSavedTick] = useState(0);
   const [catalogRevision, setCatalogRevision] = useState(0);
+  const customerQuery = useQuery(dbStatus.connected, recipeApi.customers, [catalogRevision], true, "catalog");
+  const customers = useMemo(() => ({ data: customerQuery.data, loading: customerQuery.loading, error: customerQuery.error }),
+    [customerQuery.data, customerQuery.loading, customerQuery.error]);
   const catalogQuery = useQuery(dbStatus.connected, recipeApi.list, [catalogRevision], true, "catalog");
   const catalog = useMemo(() => ({ data: catalogQuery.data, loading: catalogQuery.loading, error: catalogQuery.error }),
     [catalogQuery.data, catalogQuery.loading, catalogQuery.error]);
@@ -112,11 +116,11 @@ export function LiveProvider({ children }: { children: ReactNode }) {
 
   const [diagnostics, setDiagnostics] = useState<PlcDiagnostics | null>(null);
   const [diagnosticsError, setDiagnosticsError] = useState("");
-  const receiveDiagnostics = (next: PlcDiagnostics) => {
+  const receiveDiagnostics = useCallback((next: PlcDiagnostics) => {
     setDiagnostics((previous) => !previous || next.revision >= previous.revision ? next : previous);
     setDiagnosticsError("");
-  };
-  const clearLog = async () => { receiveDiagnostics(await clearPlcConnectionLog()); };
+  }, []);
+  const clearLog = useCallback(async () => { receiveDiagnostics(await clearPlcConnectionLog()); }, [receiveDiagnostics]);
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
@@ -173,18 +177,21 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   ]);
 
   const live = useMemo(
-    () => ({ plcStatus, dbStatus, info, last, savedTick, catalog }),
-    [plcStatus, dbStatus, info, last, savedTick, catalog],
+    () => ({ plcStatus, dbStatus, info, last, savedTick, catalog, customers }),
+    [plcStatus, dbStatus, info, last, savedTick, catalog, customers],
   );
   const liveRecipe = useMemo(() => ({
     applying: recipeApplying, setApplying, draftDirty, setDraftDirty }),
     [recipeApplying, setApplying, draftDirty]);
+  const diagnosticsValue = useMemo(() => ({ diagnostics, diagnosticsError, clearLog }),
+    [diagnostics, diagnosticsError, clearLog]);
+  const productionValue = useMemo(() => ({ snapshot: production }), [production]);
   return (
     <LiveContext.Provider value={live}>
       <ControlContext.Provider value={control}>
-        <DiagnosticsContext.Provider value={{ diagnostics, diagnosticsError, clearLog }}>
+        <DiagnosticsContext.Provider value={diagnosticsValue}>
           <RecipeContext.Provider value={liveRecipe}>
-            <ProductionContext.Provider value={{ snapshot: production }}>
+            <ProductionContext.Provider value={productionValue}>
               {children}
             </ProductionContext.Provider>
           </RecipeContext.Provider>

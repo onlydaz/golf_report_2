@@ -1,7 +1,8 @@
+import { ngTypeLabel, pointLabel, stationLabel } from "../components/stick";
 import ExcelJS from "exceljs";
 import type { ExportBatch, StickFilter } from "./db";
 import { db } from "./db";
-import { PLC_LOAD_SOURCE, fmtDateTime } from "./format";
+import { fmtDateTime } from "./format";
 import { resultLabel } from "../components/Result";
 import type { ReportChartImage } from "./reportChartImages";
 import type { ReportBranding } from "./reportBranding";
@@ -92,32 +93,31 @@ function mergeGroups<T>(s: ExcelJS.Worksheet, rows: T[], startRow: number, key: 
 function appendExportBatch(book: ExcelJS.Workbook, batch: ExportBatch) {
   const [summary, points, attempts] = book.worksheets;
   batch.sticks.forEach((r) => addRow(summary, [r.id, r.productCode, r.stickNo, fmtDateTime(r.receivedAt), r.recordSeq,
-    resultLabel(r.overallResult), r.buttResult == null ? null : resultLabel(r.buttResult), numeric(r.buttLoadG),
-    r.tipResult == null ? null : resultLabel(r.tipResult), numeric(r.tipLoadG)], [], [6, 7, 9], [8, 10]));
+    resultLabel(r.overallResult), r.buttResult == null ? null : resultLabel(r.buttResult),
+    r.tipResult == null ? null : resultLabel(r.tipResult)], [], [6, 7, 8]));
   const pointStart = points.rowCount + 1;
-  batch.points.forEach((p) => addRow(points, [p.stickId, p.productCode, p.stickNo, p.station, p.pointNo,
-    p.skipped ? "—" : numeric(p.positionMm), p.skipped ? "SKIPPED" : resultLabel(p.result), p.skipped ? "—" : p.attemptCount, p.skipped ? "—" : p.decideAttempt], [6], [7]));
+  batch.points.forEach((p) => addRow(points, [p.stickId, p.productCode, p.stickNo, stationLabel(p.station), pointLabel(p.station, p.pointNo),
+    numeric(p.positionMm), resultLabel(p.result), p.attemptCount, p.decideAttempt, ngTypeLabel(p.ngType)], [6], [7]));
   const attemptStart = attempts.rowCount + 1;
   // Legacy pushDistMm contains PLC grams; preserve the value and round only its display.
-  batch.attempts.forEach((a) => addRow(attempts, [a.stickId, a.productCode, a.stickNo, a.station, a.pointNo,
+  batch.attempts.forEach((a) => addRow(attempts, [a.stickId, a.productCode, a.stickNo, stationLabel(a.station), pointLabel(a.station, a.pointNo),
     a.attemptNo, numeric(a.pushDistMm), numeric(a.bendMm)], [8], [], [7]));
   mergeGroups(points, batch.points, pointStart, (r) => String(r.stickId), [1, 2, 3]);
   mergeGroups(points, batch.points, pointStart, (r) => `${r.stickId}/${r.station}`, [4]);
   mergeGroups(attempts, batch.attempts, attemptStart, (r) => String(r.stickId), [1, 2, 3]);
   mergeGroups(attempts, batch.attempts, attemptStart, (r) => `${r.stickId}/${r.station}`, [4]);
   mergeGroups(attempts, batch.attempts, attemptStart, (r) => `${r.stickId}/${r.station}/${r.pointNo}`, [5]);
-  summary.autoFilter = { from: { row: reportHeaderRow(summary), column: 1 }, to: { row: summary.rowCount, column: 10 } };
+  summary.autoFilter = { from: { row: reportHeaderRow(summary), column: 1 }, to: { row: summary.rowCount, column: 8 } };
 }
 
 function createReportWorkbook(branding?: ReportBranding) {
   const book = new ExcelJS.Workbook();
   book.creator = "Phần Mềm Thu Thập Dữ Liệu Độ Cong Gậy Golf";
   book.created = new Date();
-  sheet(book, "Tổng hợp", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Thời gian nhận", "RecordSeq", "Kết quả tổng thể", "Kết quả BUTT", "Lực đè cài đặt BUTT (g)", "Kết quả TIP", "Lực đè cài đặt TIP (g)"], branding);
-  sheet(book, "Điểm đo", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Trạm đo", "Điểm đo", "Vị trí đo (mm)", "Kết quả", "Số lượt đo", "Lượt quyết định"], branding);
+  sheet(book, "Tổng hợp", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Thời gian nhận", "RecordSeq", "Kết quả tổng thể", "Kết quả TIP", "Kết quả BUTT"], branding);
+  sheet(book, "Điểm đo", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Trạm đo", "Điểm đo", "Vị trí đo (mm)", "Kết quả", "Số lượt đo", "Lượt quyết định", "Loại lỗi"], branding);
   sheet(book, "Lượt đo", ["Mã phép đo", "Mã sản phẩm", "Số gậy", "Trạm đo", "Điểm đo", "Lượt đo", "Lực đè thực tế (g)", "Độ cong (mm)"], branding);
   const headerRow = reportHeaderRow(book.worksheets[0]);
-  for (const column of [8, 10]) book.worksheets[0].getCell(headerRow, column).note = PLC_LOAD_SOURCE;
   for (const s of book.worksheets.slice(1)) s.getCell(headerRow, 1).note = "Các dòng được gộp theo mã phép đo, trạm và điểm. Dùng sheet Tổng hợp để lọc/sắp xếp.";
   return book;
 }
@@ -133,9 +133,7 @@ export async function buildReportWorkbook(filter: StickFilter, onProgress: (coun
   do {
     const batch = await db.exportBatch(filter, afterId, maxId);
     maxId = batch.maxId;
-    // Filter before adding and merging rows so the existing Excel layout stays aligned.
-    const exportBatch = { ...batch, points: batch.points.filter(p => !p.skipped && p.attemptCount > 0) };
-    appendExportBatch(book, exportBatch);
+    appendExportBatch(book, batch);
     count += batch.sticks.length;
     onProgress(count);
     if (batch.nextId === null) break;

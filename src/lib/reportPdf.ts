@@ -58,13 +58,8 @@ function pdfTable(sheet: ExcelJS.Worksheet): ContentTable {
   const hasMeasurementRows = isAttempts || isPoints;
   const rows: number[] = [];
   if (hasMeasurementRows) {
-    // Attempt number (Lượt đo) or attempt count (Điểm đo) identifies an actual measurement row.
-    // Styled/merged empty rows reserve no space in either table.
     sheet.eachRow({ includeEmpty: false }, (row, number) => {
-      const attempt = row.getCell(isAttempts ? 6 : 8).value;
-      if (number === header || (number > header && typeof attempt === "number" && attempt > 0)) {
-        rows.push(number);
-      }
+      if (number === header || (number > header && (isPoints || typeof row.getCell(6).value === "number"))) rows.push(number);
     });
   } else {
     for (let row = header; row <= sheet.rowCount; row++) rows.push(row);

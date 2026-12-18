@@ -23,8 +23,8 @@ pub async fn save_session_record(pool: &PgPool, r: &StickRecord, product_code: &
     let raw: Vec<u8> = r.raw.iter().flat_map(|w| w.to_le_bytes()).collect();
     let (id,): (i64,) = sqlx::query_as(
         "INSERT INTO stick (record_seq, stick_no, product_code, format_version, \
-                            status_raw, overall_result, raw_words, production_session) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+                            status_raw, overall_result, raw_words, production_session, has_ng_type) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
     )
     .bind(r.record_seq)
     .bind(r.stick_no)
@@ -34,6 +34,7 @@ pub async fn save_session_record(pool: &PgPool, r: &StickRecord, product_code: &
     .bind(r.overall_result)
     .bind(raw)
     .bind(session)
+    .bind(r.butt.points.first().is_some_and(|p| p.ng_type.is_some()))
     .fetch_one(&mut *tx)
     .await?;
 
@@ -56,24 +57,24 @@ async fn insert_station(
     s: &Station,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO station_result (stick_id, station, result, point_count, ng_point, load_g) \
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO station_result (stick_id, station, result, point_count, ng_point, load_g, distance_raw) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(id)
     .bind(name)
     .bind(s.result)
-    .bind(if name == "BUTT" { 4i16 } else { 1i16 })
+    .bind(s.point_count)
     .bind(s.ng_point)
     .bind(s.load)
+    .bind(s.distance)
     .execute(&mut **tx)
     .await?;
 
     for (p_no, p) in (1i16..).zip(s.points.iter().take(if name == "BUTT" { 4 } else { 1 })) {
-        if p.skipped || !matches!(p.result, 1 | 2) { continue; }
         sqlx::query(
             "INSERT INTO point_result (stick_id, station, point_no, result, attempt_count, \
-                                       decide_attempt, position_mm) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                                       decide_attempt, position_mm, ng_type, linear_position_mm) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(id)
         .bind(name)
@@ -82,11 +83,12 @@ async fn insert_station(
         .bind(p.attempt_count)
         .bind(p.decide_attempt)
         .bind(p.position)
+        .bind(p.ng_type)
+        .bind(p.linear_position)
         .execute(&mut **tx)
         .await?;
 
-        // Legacy push_dist_mm column stores PushDist unchanged: actual applied load in kg
-        // for the current PLC. Do not rescale historical data or infer units from the column name.
+        // Legacy column name; retain PLC load unchanged, displayed in g.
         for (a_no, a) in (1i16..).zip(p.attempts.iter().take(measured(p.attempt_count))) {
             sqlx::query(
                 "INSERT INTO attempt (stick_id, station, point_no, attempt_no, push_dist_mm, bend_mm) \

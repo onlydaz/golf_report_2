@@ -8,9 +8,10 @@ import { writeFile } from "@tauri-apps/plugin-fs";
 import { useLive } from "../../app/LiveProvider";
 import PageHeader from "../../components/PageHeader";
 import { useOpenStick } from "../../lib/useOpenStick";
+import { pointLabel } from "../../components/stick";
 import { ResultTag } from "../../components/Result";
 import { db, errorText, type PointSummary, type StickFilter, type StickRow } from "../../lib/db";
-import { PLC_LOAD_SOURCE, fmtDateTime, fmtInt, fmtGrams, fmtNum, fmtRate } from "../../lib/format";
+import { fmtDateTime, fmtInt, fmtGrams, fmtNum, fmtRate } from "../../lib/format";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { useQuery } from "../../lib/useQuery";
 import { logFrontend } from "../../lib/logging";
@@ -31,27 +32,22 @@ const toFilter = (d: Draft): StickFilter => ({
 });
 const empty = (description = "Không có dữ liệu theo bộ lọc") => <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={description} />;
 const pointColumns: ColumnsType<PointSummary> = [
-  { title: "Trạm / Điểm", render: (_, p) => `${p.station} · P${p.pointNo}`, align: "left" },
-  { title: "Vị trí (mm)", render: (_, p) => p.positionMin === p.positionMax ? fmtNum(p.positionMin) : `${fmtNum(p.positionMin)} – ${fmtNum(p.positionMax)}` },
-  { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt TB (g)</span>, dataIndex: "loadG", render: fmtGrams },
-  { title: "Lực đè thực tế TB (g)", dataIndex: "pushDistMm", render: fmtGrams },
-  { title: "Độ cong TB (mm)", dataIndex: "bendMm", render: (v) => fmtNum(v) },
-  { title: "Số mẫu quyết định", dataIndex: "samples", render: fmtInt },
-  { title: "Tổng điểm", dataIndex: "points", render: fmtInt },
-  { title: "OK", dataIndex: "ok", render: fmtInt },
-  { title: "NG", dataIndex: "ng", render: fmtInt },
-  { title: "SKIPPED", dataIndex: "skipped", render: fmtInt },
+  { title: "Trạm / Điểm", render: (_, p) => pointLabel(p.station, p.pointNo), align: "left", width: 140 },
+  { title: "Vị trí (mm)", render: (_, p) => p.positionMin === p.positionMax ? fmtNum(p.positionMin) : `${fmtNum(p.positionMin)} – ${fmtNum(p.positionMax)}`, width: 130 },
+  { title: "Lực đo thực tế TB (g)", dataIndex: "pushDistMm", render: fmtGrams, width: 180 },
+  { title: "Độ cong TB (mm)", dataIndex: "bendMm", render: (v) => fmtNum(v), width: 140 },
+  { title: "Tổng điểm", dataIndex: "points", render: fmtInt, width: 130 },
+  { title: "OK", dataIndex: "ok", render: fmtInt, width: 100 },
+  { title: "NG", dataIndex: "ng", render: fmtInt, width: 100 },
 ];
 
 const measurementColumns: ColumnsType<StickRow> = [
-  { title: "Thời gian đo", dataIndex: "receivedAt", render: fmtDateTime, width: 180 },
-  { title: "SKU", dataIndex: "productCode", render: (v) => v || "Chưa gán SKU" },
-  { title: "Số gậy", dataIndex: "stickNo", render: (v) => `#${v}`, width: 90 },
-  { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt BUTT (g)</span>, dataIndex: "buttLoadG", render: fmtGrams, width: 145 },
-  { title: <span title={PLC_LOAD_SOURCE}>Lực đè cài đặt TIP (g)</span>, dataIndex: "tipLoadG", render: fmtGrams, width: 135 },
-  { title: "BUTT", dataIndex: "buttResult", render: (v) => <ResultTag value={v} />, width: 90 },
-  { title: "TIP", dataIndex: "tipResult", render: (v) => <ResultTag value={v} />, width: 90 },
-  { title: "Overall", dataIndex: "overallResult", render: (v) => <ResultTag value={v} />, width: 90 },
+  { title: "Thời gian đo", dataIndex: "receivedAt", render: fmtDateTime, width: 190 },
+  { title: "SKU", dataIndex: "productCode", render: (v) => v || "Chưa gán SKU", width: 250 },
+  { title: "Số gậy", dataIndex: "stickNo", render: (v) => `#${v}`, width: 100 },
+  { title: "TIP", dataIndex: "buttResult", render: (v) => <ResultTag value={v} />, width: 110 },
+  { title: "BUTT", dataIndex: "tipResult", render: (v) => <ResultTag value={v} />, width: 110 },
+  { title: "Kết quả chung", dataIndex: "overallResult", render: (v) => <ResultTag value={v} />, width: 150 },
 ];
 
 export default function Reports() {
@@ -73,12 +69,12 @@ export default function Reports() {
   const data = report.data;
   const s = data?.stats;
   const maxNg = Math.max(0, ...(data?.points ?? []).map((p) => p.ng));
-  const topNg = maxNg ? data!.points.filter((p) => p.ng === maxNg).map((p) => `${p.station} · P${p.pointNo}`).join("\n") : "Không có NG";
+  const topNg = maxNg ? data!.points.filter((p) => p.ng === maxNg).map((p) => pointLabel(p.station, p.pointNo)).join("\n") : "Không có NG";
   const updateDraft = (patch: Partial<Draft>) => {
     const next = { ...draft, ...patch };
     setDraft(next);
     const valid = next.from && next.to && !next.from.isAfter(next.to, "day");
-    setValidation(valid ? "" : "Chọn đủ ngày và bảo đảm Từ ngày không sau Đến ngày.");
+    setValidation(valid ? "" : "Vui lòng chọn đủ ngày và bảo đảm ngày bắt đầu không sau ngày kết thúc.");
     const nextFilter = {
       ...filter,
       productCode: next.productCode, result: next.result,
@@ -125,14 +121,14 @@ export default function Reports() {
       messages.success(`Đã xuất ${label} ${fmtInt(result.count)} gậy.`);
     } catch (e) {
       logFrontend(format === "xlsx" ? "excel_failed" : "pdf_failed", "report");
-      messages.error(`Xuất ${label} thất bại: ${errorText(e)}`, 8);
+      messages.error(`Chưa xuất được tệp ${label}: ${errorText(e)}`, 8);
     } finally { exportInFlight.current = false; setExporting(null); }
   };
   const cards = [
     { label: "Tổng số gậy", value: fmtInt(s?.total), note: s && s.total - s.ok - s.ng > 0 ? `${fmtInt(s.total - s.ok - s.ng)} chưa đo / kết quả khác` : "", tone: "blue" },
     { label: "Tổng OK", value: fmtInt(s?.ok), note: s ? `${fmtRate(s.ok, s.total)} tổng số gậy` : "", tone: "green" },
     { label: "Tổng NG", value: fmtInt(s?.ng), note: s ? `${fmtRate(s.ng, s.total)} tổng số gậy` : "", tone: "red" },
-    { label: "NG nhiều nhất tại", value: data ? topNg : "—", note: maxNg ? `${fmtInt(maxNg)} NG / điểm` : "Theo kết quả điểm từ PLC", tone: "points" },
+    { label: "Điểm có nhiều NG nhất", value: data ? topNg : "—", note: maxNg ? `${fmtInt(maxNg)} NG mỗi điểm` : "Theo kết quả từng điểm từ PLC", tone: "points" },
     { label: "Gậy phải đo lại (≥ 2 lần)", value: fmtInt(data?.retested), note: "Mỗi gậy được đếm một lần", tone: "blue" },
   ];
   return <div className="reports-page">
@@ -154,9 +150,9 @@ export default function Reports() {
         </div>
         <div className="report-filter-bottom">
           <div className="report-result-filters">
-          <label className="filter-field"><span>Kết quả Overall</span><Select allowClear placeholder="Tất cả" value={draft.result}
+          <label className="filter-field"><span>Kết quả chung</span><Select allowClear placeholder="Tất cả" value={draft.result}
             options={[{ value: 1, label: "OK" }, { value: 2, label: "NG" }, { value: 0, label: "Chưa đo" }]} onChange={(result) => updateDraft({ result })} /></label>
-          {([['buttResult', 'Kết quả BUTT'], ['tipResult', 'Kết quả TIP']] as const).map(([field, label]) =>
+          {([['buttResult', 'Kết quả TIP'], ['tipResult', 'Kết quả BUTT']] as const).map(([field, label]) =>
             <label key={field} className="filter-field"><span>{label}</span><Select value={draft[field] ?? "all"}
               options={[{ value: "all", label: "Tất cả" }, { value: 1, label: "OK" }, { value: 2, label: "NG" }]}
               onChange={(value) => updateDraft({ [field]: value === "all" ? undefined : Number(value) })} /></label>)}
@@ -171,15 +167,15 @@ export default function Reports() {
         </div>
         </div>
       </form>
-      {validation && <Alert type="warning" showIcon title={validation} />}
+    {validation && <Alert type="warning" showIcon title={validation} />}
     </Card>
-    {(report.error || list.error || skus.error) && <Alert type="error" showIcon title={report.error || list.error || skus.error} />}
+    {(report.error || list.error || skus.error) && <Alert type="error" showIcon title="Không tải được báo cáo" description={report.error || list.error || skus.error} />}
     <p className="report-note">Bộ lọc đã áp dụng: {dayjs(filter.from).format("DD/MM/YYYY")} – {dayjs(filter.to).subtract(1, "day").format("DD/MM/YYYY")}
       {filter.productCode !== undefined ? ` · SKU ${filter.productCode || "Chưa gán SKU"}` : " · Tất cả SKU"}
-      {filter.result !== undefined ? ` · Overall ${filter.result === 1 ? "OK" : filter.result === 2 ? "NG" : "Chưa đo"}` : ""}
-      {filter.buttResult !== undefined ? ` · BUTT ${filter.buttResult === 1 ? "OK" : "NG"}` : ""}
-      {filter.tipResult !== undefined ? ` · TIP ${filter.tipResult === 1 ? "OK" : "NG"}` : ""}
-      {data ? ` · Cập nhật ${fmtDateTime(data.generatedAt)}` : ""}</p>
+      {filter.result !== undefined ? ` · Kết quả chung ${filter.result === 1 ? "OK" : filter.result === 2 ? "NG" : "Chưa đo"}` : ""}
+      {filter.buttResult !== undefined ? ` · TIP ${filter.buttResult === 1 ? "OK" : "NG"}` : ""}
+      {filter.tipResult !== undefined ? ` · BUTT ${filter.tipResult === 1 ? "OK" : "NG"}` : ""}
+    {data ? ` · Cập nhật ${fmtDateTime(data.generatedAt)}` : ""}</p>
     <Spin spinning={report.loading}><section className="report-stats">
       {cards.map((c) => <Card key={c.label} className={`section-card report-stat report-stat-${c.tone}`}><span>{c.label}</span><strong>{c.value}</strong>{c.note && <small>{c.note}</small>}</Card>)}
     </section></Spin>
@@ -187,11 +183,11 @@ export default function Reports() {
     <Histogram report={data} loading={report.loading} />
     <Card className="section-card" title="Tổng hợp theo điểm đo">
       <Table<PointSummary> className="report-point-table" size="small" rowKey={(p) => `${p.station}-${p.pointNo}`} columns={pointColumns}
-        dataSource={data?.points ?? []} loading={report.loading} pagination={false} scroll={{ x: 1100 }} locale={{ emptyText: empty() }} />
+        dataSource={data?.points ?? []} loading={report.loading} pagination={false} scroll={{ x: 920 }} locale={{ emptyText: empty() }} />
     </Card>
     <Card className="section-card" title="Phép đo trong báo cáo" extra={<span className="report-note">{fmtInt(list.data?.total)} gậy</span>}>
       <Table<StickRow> className="report-measurements" rowKey="id" columns={measurementColumns} dataSource={list.data?.items ?? []}
-        loading={list.loading} scroll={{ x: 1000 }}
+        loading={list.loading} scroll={{ x: 910 }}
         pagination={{ current: page, pageSize: 10, total: list.data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }}
         onRow={(r) => ({ onClick: () => openStick({ id: r.id }), tabIndex: 0, "aria-label": `Xem chi tiết gậy #${r.stickNo}`,
           onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openStick({ id: r.id }); } } })}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, AutoComplete, Button, Form, Input, Modal, Select, Table, Tag, message } from "antd";
+import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Table, Tag, message } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
 import { useLive } from "../../app/LiveProvider";
 import { errorText } from "../../lib/db";
@@ -29,7 +29,7 @@ export function CopyRecipeModal({ target, dirty, disabled, onBusyChange, onCopy,
       if (!active.current) return;
       const next = copyRecipeStations(target, source);
       if (dirty && !await modal.confirm({
-        title: "Ghi đè bản nháp công thức?",
+        title: "Ghi đè bản nháp quy cách?",
         content: `Các thay đổi chưa lưu của ${target.sku} sẽ được thay bằng thông số từ ${source.sku}.`,
         okText: "Sao chép", cancelText: "Tiếp tục sửa",
       })) return;
@@ -43,7 +43,7 @@ export function CopyRecipeModal({ target, dirty, disabled, onBusyChange, onCopy,
       if (active.current) { setBusy(false); onBusyChange(false); }
     }
   };
-  return <Modal open centered title="Sao chép công thức" okText="Sao chép vào bản nháp" cancelText="Hủy"
+  return <Modal open centered title="Sao chép quy cách" okText="Sao chép vào bản nháp" cancelText="Hủy"
     confirmLoading={busy} closable={!busy} keyboard={!busy} maskClosable={false}
     cancelButtonProps={{ disabled: busy }} okButtonProps={{ disabled: !selected || disabled || busy || catalog.loading }}
     onOk={() => { void copy(); }} onCancel={onClose}>
@@ -54,19 +54,20 @@ export function CopyRecipeModal({ target, dirty, disabled, onBusyChange, onCopy,
         <Select aria-label="Khách hàng nguồn" placeholder="Chọn khách hàng" value={customer} disabled={busy}
           options={customerOptions(sources)} onChange={value => { setCustomer(value); setSku(undefined); setError(""); }} />
       </Form.Item>
-      <Form.Item label="SKU nguồn đã có công thức">
+      <Form.Item label="SKU nguồn đã có quy cách">
         <Select aria-label="SKU nguồn" placeholder="Chọn SKU nguồn" showSearch value={sku} disabled={busy || !customer}
           options={sources.filter(row => row.customer === customer).map(row => ({ value: row.sku, label: row.sku }))}
           onChange={value => { setSku(value); setError(""); }} />
       </Form.Item>
     </Form>
-    {!sources.length && <Alert type="info" showIcon title="Chưa có SKU nguồn khác đã thiết lập công thức." />}
+    {!sources.length && <Alert type="info" showIcon title="Chưa có SKU nguồn khác đã thiết lập quy cách." />}
     {(error || catalog.error) && <Alert type="error" showIcon title={error || catalog.error} />}
   </Modal>;
 }
 
 export function CatalogModal({ disabled, onClose }: { disabled: boolean; onClose: () => void }) {
-  const { catalog } = useLive();
+  const { catalog, customers } = useLive();
+  const [customerName, setCustomerName] = useState("");
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -85,34 +86,75 @@ export function CatalogModal({ disabled, onClose }: { disabled: boolean; onClose
     } catch (e) { if (active.current) setError(errorText(e)); }
     finally { inFlight.current = false; if (active.current) setBusy(false); }
   };
-  return <Modal open centered width={600} title="Quản lý mã hàng" footer={null}
+  const mutateCustomer = async (action: () => Promise<void>) => {
+    if (disabled || inFlight.current) return;
+    inFlight.current = true; setBusy(true); setError("");
+    try { await action(); if (active.current) { setCustomerName(""); form.resetFields(["customer"]); messages.success("Đã cập nhật khách hàng."); } }
+    catch (e) { if (active.current) setError(errorText(e)); }
+    finally { inFlight.current = false; if (active.current) setBusy(false); }
+  };
+  const deleteSku = async (sku: string) => {
+    if (disabled || inFlight.current) return;
+    inFlight.current = true; setBusy(true); setError("");
+    try { await recipeApi.deleteSku(sku); }
+    catch (e) { if (active.current) setError(errorText(e)); }
+    finally { inFlight.current = false; if (active.current) setBusy(false); }
+  };
+  return <Modal open centered width={1060} className="catalog-modal" title={null} footer={null}
     closable={!busy} keyboard={!busy} maskClosable={false} onCancel={onClose}>
     {holder}
-    <Form form={form} layout="vertical" disabled={busy || disabled} onFinish={create} preserve={false} clearOnDestroy>
-      <Form.Item name="customer" label="Khách hàng" rules={[
-        { required: true, whitespace: true, message: "Vui lòng chọn hoặc nhập khách hàng." },
-      ]}>
-        <AutoComplete aria-label="Khách hàng của mã hàng mới" options={customerOptions(catalog.data ?? [])}
-          placeholder="Chọn khách hàng có sẵn hoặc nhập khách hàng mới"
-          filterOption={(input, option) => String(option?.value ?? "").toLocaleLowerCase().includes(input.toLocaleLowerCase())} />
-      </Form.Item>
-      <Form.Item name="sku" label="Mã hàng (SKU)" rules={[{ validator: async (_, value: string | undefined) => {
-        const sku = (value ?? "").trim();
-        const invalid = skuValidationError(sku);
-        if (invalid) throw new Error(invalid);
-        if (catalog.data?.some(row => row.sku === sku)) throw new Error("Mã hàng đã tồn tại. Vui lòng nhập SKU khác.");
-      } }]}>
-        <Input aria-label="SKU mới" placeholder="Nhập mã hàng" autoComplete="off" />
-      </Form.Item>
-      <Form.Item><Button type="primary" htmlType="submit" icon={<PlusOutlined />} loading={busy} disabled={busy || disabled}>Thêm mã hàng</Button></Form.Item>
-    </Form>
-    {(error || catalog.error) && <Alert className="auth-error" type="error" showIcon title={error || catalog.error} />}
-    <Table size="small" rowKey="id" dataSource={catalog.data} loading={catalog.loading} pagination={{ pageSize: 10, showSizeChanger: false }}
-      columns={[
-        { title: "Khách hàng", dataIndex: "customer", align: "center" },
-        { title: "SKU", dataIndex: "sku", align: "center" },
-        { title: "Công thức", dataIndex: "configured", align: "center", render: (configured: boolean) =>
-          <Tag color={configured ? "green" : "gold"}>{configured ? "Đã thiết lập" : "Chưa thiết lập"}</Tag> },
-      ]} />
+    <div className="catalog-modal-grid">
+      <section className="catalog-panel catalog-customer-panel">
+        <h3>Quản lý khách hàng</h3>
+        <div className="catalog-entry catalog-customer-entry">
+          <div className="catalog-customers">
+            <Input value={customerName} disabled={busy || disabled} placeholder="Tên khách hàng mới" onChange={e => setCustomerName(e.target.value)} />
+            <Button disabled={busy || disabled || !customerName.trim()} onClick={() => void mutateCustomer(() => recipeApi.createCustomer(customerName.trim()))}>Thêm khách hàng</Button>
+          </div>
+        </div>
+        <div className="catalog-error-slot" />
+        <Table size="small" rowKey="name" pagination={{ pageSize: 5, hideOnSinglePage: true }} loading={customers.loading}
+          dataSource={(customers.data ?? []).map(name => ({ name }))} columns={[
+            { title: "Khách hàng", dataIndex: "name" },
+            { title: "", render: (_, row) => <Popconfirm title={`Xóa khách hàng ${row.name}?`} onConfirm={() => mutateCustomer(() => recipeApi.deleteCustomer(row.name))}>
+              <Button danger size="small" disabled={busy || disabled}>Xóa</Button></Popconfirm> },
+          ]} />
+      </section>
+      <section className="catalog-panel catalog-sku-panel">
+        <h3>Quản lý mã hàng</h3>
+        <div className="catalog-entry catalog-sku-entry">
+          <Form className="catalog-sku-form" form={form} layout="vertical" disabled={busy || disabled} onFinish={create} preserve={false} clearOnDestroy>
+            <Form.Item name="customer" label="Khách hàng" rules={[
+              { required: true, whitespace: true, message: "Vui lòng chọn khách hàng." },
+            ]}>
+              <Select aria-label="Khách hàng của mã hàng mới" options={(customers.data ?? []).map(value => ({ value, label: value }))} placeholder="Chọn khách hàng" />
+            </Form.Item>
+            <Form.Item name="sku" label="Mã hàng (SKU)" rules={[{ validator: async (_, value: string | undefined) => {
+              const sku = (value ?? "").trim();
+              const invalid = skuValidationError(sku);
+              if (invalid) throw new Error(invalid);
+              if (catalog.data?.some(row => row.sku === sku)) throw new Error("Mã hàng đã tồn tại. Vui lòng nhập SKU khác.");
+            } }]}>
+              <Input aria-label="SKU mới" placeholder="Nhập mã hàng" autoComplete="off" />
+            </Form.Item>
+            <Form.Item><Button type="primary" htmlType="submit" icon={<PlusOutlined />} loading={busy} disabled={busy || disabled}>Thêm mã hàng</Button></Form.Item>
+          </Form>
+        </div>
+        <div className="catalog-error-slot">
+          {(error || catalog.error || customers.error) && <Alert className="auth-error" type="error" showIcon title={error || catalog.error || customers.error} />}
+        </div>
+        <Table size="small" rowKey="id" dataSource={catalog.data} loading={catalog.loading} pagination={{ pageSize: 10, showSizeChanger: false, hideOnSinglePage: false }}
+          columns={[
+            { title: "Khách hàng", dataIndex: "customer", align: "center" },
+            { title: "SKU", dataIndex: "sku", align: "center" },
+            { title: "Quy cách", dataIndex: "configured", align: "center", render: (configured: boolean) =>
+              <Tag color={configured ? "green" : "gold"}>{configured ? "Đã thiết lập" : "Chưa thiết lập"}</Tag> },
+            { title: "", align: "center", render: (_, row) => <Popconfirm title={`Xóa mã hàng ${row.sku}?`}
+              onConfirm={() => deleteSku(row.sku)}>
+              <Button danger size="small" disabled={busy || disabled}>Xóa</Button>
+            </Popconfirm> },
+          ]} />
+      </section>
+    </div>
   </Modal>;
 }

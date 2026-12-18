@@ -8,9 +8,12 @@ export interface RecipePoint {
   posPressFixed: number | null;
   posForce: number | null;
   load: number | null;
-  bend: number | null;
+  bend: number | null; // Retained historical value, never sent to the new BendMax register.
+  bendMin?: number | null;
+  bendMax?: number | null;
 }
 export interface RecipeStation {
+  load?: number | null;
   enabled: number | null;
   numPoints: number | null;
   maxRot: number | null;
@@ -26,6 +29,8 @@ interface RecipeSummary {
   recipeRev: number;
   updatedAt: string;
   configured: boolean;
+  clubType?: number | null;
+  clubLengthMm?: number | null;
 }
 export interface Recipe extends RecipeSummary {
   stations: Record<StationName, RecipeStation>;
@@ -46,8 +51,8 @@ export const skuFilterOptions = (measuredSkus: string[]) =>
     .map(value => ({ value, label: value || "Chưa gán SKU" }));
 
 export function copyRecipeStations(target: Recipe, source: Recipe): Recipe {
-  if (!source.configured || source.sku === target.sku) throw new Error("Vui lòng chọn SKU nguồn khác đã có công thức.");
-  return { ...target, stations: structuredClone(source.stations) };
+  if (!source.configured || source.sku === target.sku) throw new Error("Vui lòng chọn SKU nguồn khác đã có quy cách đo.");
+  return { ...target, clubType: source.clubType, clubLengthMm: source.clubLengthMm, stations: structuredClone(source.stations) };
 }
 
 export const skuValidationError = (sku: string): string | null =>
@@ -62,53 +67,59 @@ export interface RecipeTransferReport {
 
 export function recipeApplyBlockReason(recipe: Recipe | undefined, dirty: boolean,
   dbConnected: boolean, plcConnected: boolean, busy: boolean): string | null {
-  if (busy) return "Đang có thao tác công thức. Vui lòng chờ.";
-  if (!dbConnected) return "Database chưa sẵn sàng.";
+  if (busy) return "Đang có thao tác quy cách đo. Vui lòng chờ.";
+  if (!dbConnected) return "Cơ sở dữ liệu chưa sẵn sàng.";
   if (!plcConnected) return "PLC chưa kết nối.";
-  if (!recipe?.configured || recipe.recipeRev <= 0) return "Công thức chưa được thiết lập và lưu.";
+  if (!recipe?.configured || recipe.recipeRev <= 0) return "Quy cách đo chưa được thiết lập và lưu.";
   if (dirty) return "Cần lưu các thay đổi trước khi nạp PLC.";
-  if (recipeErrors(recipe).length) return "Công thức đã lưu chưa hợp lệ.";
+  if (recipeErrors(recipe).length) return "Quy cách đo đã lưu chưa hợp lệ.";
   return null;
 }
 
 export const recipeApi = {
   list: () => invoke<RecipeSummary[]>("recipe_list"),
+  customers: () => invoke<string[]>("customer_list"),
+  createCustomer: (name: string) => invoke<void>("customer_create", { name }),
+  deleteCustomer: (name: string) => invoke<void>("customer_delete", { name }),
   create: (customer: string, sku: string) => invoke<RecipeSummary>("recipe_create", { customer, sku }),
+  deleteSku: (sku: string) => invoke<void>("recipe_delete", { sku }),
   onChanged: (cb: () => void) => listen<null>("recipe://changed", cb),
   get: (sku: string) => invoke<Recipe>("recipe_get", { sku }),
   save: (recipe: Recipe) => invoke<Recipe>("recipe_save", {
-    recipe: { sku: recipe.sku, recipeRev: recipe.recipeRev, stations: recipe.stations },
+    recipe: { sku: recipe.sku, recipeRev: recipe.recipeRev, clubType: recipe.clubType, clubLengthMm: recipe.clubLengthMm, stations: recipe.stations },
   }),
   apply: (sku: string, recipeRev: number) => invoke<RecipeTransferReport>("recipe_apply", { sku, recipeRev }),
 };
 
-const real = (value: number | null) => value !== null && Number.isFinite(value) && Number.isFinite(Math.fround(value));
-const integer = (value: number | null, min: number, max: number) =>
-  value !== null && Number.isInteger(value) && value >= min && value <= max;
+const real = (value: number | null | undefined): value is number => value != null && Number.isFinite(value) && Number.isFinite(Math.fround(value));
+export const recipeCommonValid = (recipe: Recipe) => [1, 2].includes(recipe.clubType ?? 0)
+  && Number.isInteger(recipe.clubLengthMm) && (recipe.clubLengthMm ?? 0) > 0 && recipe.clubLengthMm! <= 32767;
 
-/** UI feedback only; Rust repeats all validation before touching the database. */
 export function recipeErrors(recipe: Recipe): string[] {
   const errors: string[] = [];
-  const skuError = skuValidationError(recipe.sku);
-  if (skuError) errors.push(skuError);
+  const invalidSku = skuValidationError(recipe.sku);
+  if (invalidSku) errors.push(invalidSku);
+  if (!recipeCommonValid(recipe)) errors.push("Chọn loại gậy và nhập chiều dài nguyên dương (mm, số nguyên).");
   for (const name of ["butt", "tip"] as const) {
     const s = recipe.stations[name];
-    const label = name.toUpperCase();
-    if (s.points.length !== 10) errors.push(`${label}: phải có đúng 10 hàng điểm.`);
-    const values = [s.loadTol, s.bendTol, ...s.points.flatMap(p => Object.values(p))];
-    if (values.some(v => v !== null && !real(v))) errors.push(`${label}: thông số phải là số hữu hạn REAL 32 bit.`);
-    if (s.enabled === 0) continue; // Disabled station: preserve values without requiring parameters.
-    if (s.enabled !== 1) { errors.push(`${label}: chọn sử dụng hoặc bỏ qua trạm.`); continue; }
-    if (!integer(s.numPoints, 1, 10)) errors.push(`${label}: số điểm đo phải từ 1 đến 10.`);
-    if (!integer(s.maxRot, 0, 3)) errors.push(`${label}: số lần xoay tối đa phải từ 0 đến 3.`);
-    if (!integer(s.settleTime, 0, 32767)) errors.push(`${label}: thời gian ổn định phải là số nguyên từ 0 đến 32767 (100 ms).`);
-    if (!real(s.loadTol) || s.loadTol! < 0 || !real(s.bendTol) || s.bendTol! < 0) {
-      errors.push(`${label}: nhập đủ hai dung sai không âm.`);
-    }
-    s.points.slice(0, name === "butt" ? 4 : 1).forEach((p, i) => {
-      if (![p.posLinear, p.posPressFixed, p.posForce].every(real)) errors.push(`${label} · P${i}: nhập đủ ba vị trí (mm).`);
-      if (![p.load, p.bend].every(v => real(v) && Math.fround(v!) > 0)) errors.push(`${label} · P${i}: lực đè và độ cong phải lớn hơn 0 (REAL 32 bit).`);
+    const label = name === "butt" ? "TIP" : "BUTT";
+    if (s.points.length !== 10) errors.push(`${label}: phải có đúng 10 vị trí cấu hình.`);
+    if (!real(s.load) || Math.fround(s.load) <= 0) errors.push(`${label}: nhập lực chung lớn hơn 0 (g).`);
+    s.points.forEach((p, i) => {
+      for (const [value, max, field] of [[p.posLinear, 1300, "tịnh tiến"], [p.posPressFixed, 80, "đè cố định"], [p.posForce, 400, "đo lực"]] as const) {
+        if (value != null && (!real(value) || value < 0 || value > max)) errors.push(`${label}, vị trí ${i}: ${field} phải từ 0 đến ${max} mm.`);
+      }
+      if ([p.bendMin, p.bendMax].some(v => v != null && !real(v))) errors.push(`${label}, vị trí ${i}: ngưỡng độ cong phải là số REAL hợp lệ.`);
+      if (i >= 1 && i <= (name === "butt" ? 4 : 1)
+        && [p.posLinear, p.posPressFixed, p.posForce, p.bendMin, p.bendMax].some(v => v == null)) errors.push(`${label}, vị trí ${i}: vui lòng nhập đủ ba vị trí và hai ngưỡng độ cong.`);
     });
   }
   return errors;
+}
+
+/** Recipe position indexes are distinct from measurement point numbers. */
+export function recipePositionLabel(station: StationName, index: number) {
+  if (index === 0) return "Gốc";
+  if (station === "butt") return ["", "T0", "T4", "T8", "T12", "Điểm đầu quẹt mực OK", "Điểm kết thúc gậy", "Điểm đầu quẹt mực NG"][index] ?? `P${index}`;
+  return index === 1 ? "BUTT" : `P${index}`;
 }

@@ -39,8 +39,8 @@ export default function ExitConfirmation({ draftDirty = false, applying = false 
     onCancel={() => { if (!closing) { setOpen(false); setError(""); } }} onOk={exit}>
     <p>Bạn có chắc chắn muốn tắt phần mềm không?</p>
     <p>Thu thập dữ liệu và giám sát cảnh báo PLC sẽ dừng khi ứng dụng đóng.</p>
-    {draftDirty && <Alert type="warning" showIcon title="Công thức có thay đổi chưa lưu. Thoát sẽ bỏ các thay đổi này." />}
-    {applying && <Alert type="info" showIcon title="Vui lòng chờ thao tác công thức PLC hoàn tất." />}
+    {draftDirty && <Alert type="warning" showIcon title="Có thay đổi chưa lưu. Thoát sẽ bỏ các thay đổi này." />}
+    {applying && <Alert type="info" showIcon title="Vui lòng chờ thao tác ghi PLC hoàn tất." />}
     {closing && <p>Đang chờ lưu dữ liệu và hoàn tất chu kỳ thu thập…</p>}
     {error && <Alert type="error" showIcon title={error} />}
   </Modal>;

@@ -109,6 +109,8 @@ impl RecipeTransfer {
         Self { config }
     }
 
+    pub(crate) fn chunk_words(&self) -> Result<usize, TransferError> { self.config.chunk_words() }
+
     pub fn prepare(&self, recipe: &Recipe) -> Result<[u16; encode::WORD_COUNT], TransferError> {
         self.config.chunk_words()?;
         let words = encode::encode(recipe).map_err(TransferError::failed)?;

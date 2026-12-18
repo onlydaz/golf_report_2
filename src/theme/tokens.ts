@@ -37,9 +37,6 @@ export const colors = {
   limit: "#d92d20",
 } as const;
 
-/** Line colors for measuring points P1..P4. */
-export const pointColors = ["#1769aa", "#ed8b47", "#1d9b6c", "#d4a82c"] as const;
-
 export const fonts = {
   body: '"DM Sans", "Segoe UI", sans-serif',
   display: '"Space Grotesk", "DM Sans", "Segoe UI", sans-serif',
